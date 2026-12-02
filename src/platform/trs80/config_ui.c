@@ -8,6 +8,7 @@
 #include "trs80_keys.h"
 #include "ui_widgets.h"
 #include "trs80_glyphs.h"
+#include "trs80_splash_data.h"
 #include "wifi_trs80.h"
 
 #include <string.h>
@@ -48,8 +49,17 @@ static uint8_t net_count;
 static char wifi_line[40];
 
 static char linebuf[CON_COLS + 1];
-static char uri_buf[FNSVC_MAX_URI + 1];
-static char name_buf[CONFIG_NIO_URI_MAX + 1];
+/* uri_buf and name_buf start out holding the run-length coded splash logo: splash_draw() reads it before the
+ * first FujiNet request, and both buffers are always written before they are read. The logo so costs no
+ * memory, only bytes in the /CMD (they move from bss to data). */
+#define URI_BUF_LEN (FNSVC_MAX_URI + 1)
+#define NAME_BUF_LEN (CONFIG_NIO_URI_MAX + 1)
+static char scratch[URI_BUF_LEN + NAME_BUF_LEN] = {SPLASH_DATA};
+#define uri_buf scratch
+#define name_buf (scratch + URI_BUF_LEN)
+#if SPLASH_LEN > URI_BUF_LEN + NAME_BUF_LEN
+#error "the splash logo does not fit in uri_buf + name_buf"
+#endif
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -313,7 +323,7 @@ static int folder_uri(void)
     message("No hosts: add one on the Hosts tab (H)");
     return 0;
   }
-  if (!config_nio_compose_uri(st.hosts[cur_host], st.browse_path, "", uri_buf, sizeof(uri_buf))) {
+  if (!config_nio_compose_uri(st.hosts[cur_host], st.browse_path, "", uri_buf, URI_BUF_LEN)) {
     message("Path is too long");
     return 0;
   }
@@ -549,7 +559,7 @@ static void files_enter(void)
     redraw = 1;
     return;
   }
-  if (!config_nio_compose_uri(st.hosts[cur_host], st.browse_path, e->name, name_buf, sizeof(name_buf))) {
+  if (!config_nio_compose_uri(st.hosts[cur_host], st.browse_path, e->name, name_buf, NAME_BUF_LEN)) {
     message("URI is too long");
     return;
   }
@@ -996,6 +1006,22 @@ static int tab_key(int key)
   return 1;
 }
 
+/* ---------------------------------------------------------------- splash */
+
+#define SPLASH_COL ((CON_COLS - SPLASH_COLS) / 2)
+#define SPLASH_ROW 3
+#define SPLASH_WORDS_COL (SPLASH_COL + SPLASH_LOGO_X + SPLASH_LOGO_COLS)
+
+/* The framed logo (trs80_splash_data.h), with "config nio" as text under NET (too small for blocks) and the
+ * loading line inside the frame. Drawn once, before the scratch buffers are used for anything else. */
+static void splash_draw(void)
+{
+  con_rle(SPLASH_ROW, SPLASH_COL, (const unsigned char *) scratch);
+  con_put(SPLASH_ROW + SPLASH_LOGO_Y + 8, SPLASH_WORDS_COL - 6, "config");
+  con_put(SPLASH_ROW + SPLASH_LOGO_Y + 9, SPLASH_WORDS_COL - 3, "nio");
+  con_put(SPLASH_ROW + SPLASH_ROWS - 3, (CON_COLS - 27) / 2, "Loading from the FujiNet...");
+}
+
 int config_ui_run(void)
 {
   int key;
@@ -1003,7 +1029,7 @@ int config_ui_run(void)
 
   config_nio_set_status(&st, "");
   con_clear();
-  message("Loading from the FujiNet...");
+  splash_draw();
   if (!config_nio_load(&st)) {
     uint8_t code;
     const char *step = config_nio_load_error(&code);

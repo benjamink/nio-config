@@ -34,6 +34,13 @@ Rules, the Browse pane divider and the active tab are drawn with the Model 4 2x3
 the rule beneath it. The MAME screen dump shows those bytes as `#`, so tests see the active tab as
 `#Browse#`.
 
+At start-up CONFIG shows a splash while it loads: the config-nio logo from
+`images/config-nio-160x96x4.png` in 2x3 blocks inside a block frame, with "config nio" and the loading line
+as text. `python3 trs80/tools/mksplash.py` regenerates `src/platform/trs80/trs80_splash_data.h` (run-length
+coded cells, drawn by `con_rle()`). The coded logo is the initial contents of `uri_buf`/`name_buf` in
+`config_ui.c`: it is drawn before the first FujiNet request and then overwritten, so it costs no memory, only
+384 bytes of the /CMD.
+
 ## Files
 
 - `trs80/` Makefile, `crt0.asm`, `config.c`; sources in `src/platform/trs80/` (`config_ui.c` screens,

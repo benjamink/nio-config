@@ -12,6 +12,8 @@ void con_clear(void);
 void con_put(uint8_t row, uint8_t col, const char *s);
 void con_fill(uint8_t row, uint8_t col, uint8_t n, char c);
 void con_cursor(uint8_t row, uint8_t col);
+/* Draws run-length coded cells (format in trs80/tools/mksplash.py) with their top-left corner at row/col. */
+void con_rle(uint8_t row, uint8_t col, const unsigned char *data);
 int con_getkey(void);
 
 /* LS-DOS services beyond the screen (trs80_console.c; not part of the host-test fake). */

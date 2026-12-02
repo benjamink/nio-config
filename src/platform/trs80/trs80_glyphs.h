@@ -11,4 +11,14 @@
 #define GFX_TAB_LEFT  ((char) 0xAA)   /* right column: left side of the active tab */
 #define GFX_TAB_RIGHT ((char) 0x95)   /* left column: right side of the active tab */
 
+/* The splash frame: one-third-thick lines on the side of each cell that faces the logo. */
+#define GFX_BOX_TOP    ((char) 0xB0)  /* bottom third */
+#define GFX_BOX_BOTTOM ((char) 0x83)  /* top third */
+#define GFX_BOX_LEFT   ((char) 0xAA)  /* right column */
+#define GFX_BOX_RIGHT  ((char) 0x95)  /* left column */
+#define GFX_BOX_TL     ((char) 0xA0)  /* bottom-right */
+#define GFX_BOX_TR     ((char) 0x90)  /* bottom-left */
+#define GFX_BOX_BL     ((char) 0x82)  /* top-right */
+#define GFX_BOX_BR     ((char) 0x81)  /* top-left */
+
 #endif

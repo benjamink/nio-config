@@ -3,7 +3,7 @@
         SECTION code_compiler
         PUBLIC  _con_r, _con_c, _con_ch, _con_cmdp
         PUBLIC  _dos_drive_enabled_raw, _dos_exec_raw
-        PUBLIC  _con_putc_raw, _con_cursor_raw, _con_key_raw
+        PUBLIC  _con_putc_raw, _con_cursor_raw, _con_key_raw, _con_rle_raw
 
 _con_putc_raw:                  ; @VDCTL B=2: character _con_ch at (_con_r,_con_c)
         push    ix
@@ -68,7 +68,62 @@ _dos_exec_raw:                  ; @CMNDI: leave CONFIG and run the CR-terminated
         rst     0x28
         ret
 
+_con_rle_raw:                   ; draw the run-length coded cells at (_con_cmdp) from (_con_r,_con_c); format in
+        ld      hl,(_con_cmdp)  ; trs80/tools/mksplash.py: a width byte, then cells, skips and repeats to a 0
+        ld      a,(_con_c)
+        ld      (rle_left),a
+        add     a,(hl)
+        ld      (rle_right),a
+        inc     hl
+rle_next:
+        ld      a,(hl)
+        inc     hl
+        or      a
+        ret     z
+        ld      b,a
+        cp      0x40
+        jr      c,rle_skip      ; 01h-3Fh: skip B blank cells
+        ld      b,1
+        cp      0x80
+        jr      nc,rle_lit      ; 80h-BFh: one cell
+        sub     0x3F            ; 40h-7Fh: the last cell again, A - 3Fh times
+        ld      b,a
+        jr      rle_put
+rle_lit:
+        ld      (_con_ch),a
+rle_put:
+        push    hl
+rle_cell:
+        push    bc
+        call    _con_putc_raw
+        pop     bc
+        ld      hl,_con_c
+        inc     (hl)
+        djnz    rle_cell
+        pop     hl
+        jr      rle_wrap
+rle_skip:
+        ld      a,(_con_c)
+        add     a,b
+        ld      (_con_c),a
+rle_wrap:                       ; past the right edge: carry the excess onto the next row
+        ld      a,(rle_right)
+        ld      b,a
+        ld      a,(_con_c)
+        sub     b
+        jr      c,rle_next
+        ld      b,a
+        ld      a,(rle_left)
+        add     a,b
+        ld      (_con_c),a
+        ld      a,(_con_r)
+        inc     a
+        ld      (_con_r),a
+        jr      rle_wrap
+
         SECTION data_compiler
+rle_left:  defb 0
+rle_right: defb 0
 _con_cmdp: defw 0
 _con_r:  defb 0
 _con_c:  defb 0

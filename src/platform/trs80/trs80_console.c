@@ -4,6 +4,7 @@ extern uint8_t con_r, con_c, con_ch;
 extern void con_putc_raw(void);
 extern void con_cursor_raw(void);
 extern int con_key_raw(void);
+extern void con_rle_raw(void);
 extern const char *con_cmdp;
 extern uint8_t dos_drive_enabled_raw(void);
 extern void dos_exec_raw(void);
@@ -41,6 +42,14 @@ void con_cursor(uint8_t row, uint8_t col)
     con_r = row;
     con_c = col;
     con_cursor_raw();
+}
+
+void con_rle(uint8_t row, uint8_t col, const unsigned char *data)
+{
+    con_r = row;
+    con_c = col;
+    con_cmdp = (const char *) data;
+    con_rle_raw();
 }
 
 int con_getkey(void)
