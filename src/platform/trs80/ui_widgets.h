@@ -3,8 +3,9 @@
 
 #include <stdint.h>
 
-/* Text widgets over the con_* console. Selection is marked with '>' (the 4P has no usable
- * reverse video), so no widget depends on attributes. */
+/* Widgets over the con_* console. Selection is marked with '>' (the 4P has no usable reverse
+ * video), so no widget depends on attributes; borders and tabs use the block graphics in
+ * trs80_glyphs.h. */
 
 /* ---- list ---- */
 typedef const char *(*list_item_fn)(uint16_t index, void *ctx);
@@ -37,6 +38,7 @@ int list_key_draw(list_t *l, int key);
 int field_edit(char *buf, uint8_t max, uint8_t row, uint8_t col, uint8_t width);
 
 /* ---- tabs and messages ---- */
+/* Draws the tab names on `row` and a block-graphics rule on row+1, open under the active tab. */
 void tabs_draw(uint8_t row, const char *const *names, uint8_t n, uint8_t active);
 void msg_draw(uint8_t row, const char *text);
 

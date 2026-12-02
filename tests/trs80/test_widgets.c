@@ -1,6 +1,7 @@
 #include "trs80_console.h"
 #include "trs80_keys.h"
 #include "ui_widgets.h"
+#include "trs80_glyphs.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -115,8 +116,21 @@ static void test_list_key_draw_repaints_only_what_moved(void)
   CHECK(l.top == 1 && scr[2][0] == ' ' && memcmp(&scr[2][2], "item 1", 6) == 0 && scr[6][0] == '>');
 }
 
+static void test_tabs_draw_active_tab_opens_into_the_rule(void)
+{
+  static const char *const names[] = {"Hosts", "Browse"};
+  fake_reset(0, 0);
+  tabs_draw(1, names, 2, 1);
+  /* " " + " Hosts  " + side "Browse" side: Browse's name is at columns 10..15. */
+  CHECK(memcmp(&scr[1][2], "Hosts", 5) == 0 && scr[1][1] == ' ' && scr[1][7] == ' ');
+  CHECK(scr[1][9] == GFX_TAB_LEFT && memcmp(&scr[1][10], "Browse", 6) == 0 && scr[1][16] == GFX_TAB_RIGHT);
+  CHECK(scr[2][0] == GFX_RULE_TOP && scr[2][9] == GFX_RULE_TOP && scr[2][16] == GFX_RULE_TOP);
+  CHECK(scr[2][10] == ' ' && scr[2][15] == ' ' && scr[2][CON_COLS - 1] == GFX_RULE_TOP);
+}
+
 int main(void)
 {
+  test_tabs_draw_active_tab_opens_into_the_rule();
   test_list_key_draw_repaints_only_what_moved();
   test_field_edit_max_length();
   test_field_edit_break_cancels();

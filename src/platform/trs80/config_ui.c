@@ -7,6 +7,7 @@
 #include "trs80_console.h"
 #include "trs80_keys.h"
 #include "ui_widgets.h"
+#include "trs80_glyphs.h"
 #include "wifi_trs80.h"
 
 #include <string.h>
@@ -473,14 +474,16 @@ static void draw_browse(void)
   con_put(ROW_PATH, 1, linebuf);
   con_put(ROW_PATH, DRIVES_COL, "DRIVES");
   for (n = ROW_PATH; n < ROW_INFO; n++)
-    con_put(n, 60, "|");
+    con_fill(n, 60, 1, GFX_VLINE);
+  con_fill(ROW_PATH - 1, 60, 1, GFX_TEE_DOWN);
   if (listed)
     list_draw(&files);
   else
     for (n = ROW_LIST; n < ROW_INFO; n++)
       con_fill(n, 1, FILES_W, ' ');
   list_draw(&drives);
-  con_fill(ROW_INFO, 0, CON_COLS, '-');
+  con_fill(ROW_INFO, 0, CON_COLS, GFX_RULE_MID);
+  con_fill(ROW_INFO, 60, 1, GFX_TEE_UP);
   draw_counter();
 }
 
@@ -949,7 +952,6 @@ static void draw_all(void)
 
   con_put(0, 1, "CONFIG NIO v1.0  TRS-80 4P");
   tabs_draw(1, tab_names, TAB_COUNT, tab);
-  con_fill(2, 0, CON_COLS, '=');
   /* A new tab starts from a blank body (all columns): rows it does not draw would keep the last tab's text. */
   if (tab != drawn_tab) {
     for (r = ROW_PATH; r < ROW_HINT; r++)
@@ -964,12 +966,12 @@ static void draw_all(void)
     hint("E/ENTER edit URI  X eject  R read-only on/off  H B S W tabs  Q quit");
   } else if (tab == TAB_HOSTS) {
     draw_hosts();
-    con_fill(ROW_INFO, 0, CON_COLS, '-');
+    con_fill(ROW_INFO, 0, CON_COLS, GFX_RULE_MID);
     clear_edit_row();
     hint("A add  E edit  D delete  ENTER browse  H B S W tabs  Q quit");
   } else {
     draw_setup();
-    con_fill(ROW_INFO, 0, CON_COLS, '-');
+    con_fill(ROW_INFO, 0, CON_COLS, GFX_RULE_MID);
     clear_edit_row();
     hint("N scan  J join by name  ENTER join  D date  Z sizes  H B S W tabs  Q quit");
   }

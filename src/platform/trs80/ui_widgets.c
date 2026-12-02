@@ -1,6 +1,7 @@
 #include "ui_widgets.h"
 #include "trs80_console.h"
 #include "trs80_keys.h"
+#include "trs80_glyphs.h"
 
 #include <string.h>
 
@@ -118,25 +119,33 @@ int field_edit(char *buf, uint8_t max, uint8_t row, uint8_t col, uint8_t width)
   }
 }
 
+/* The active tab stands between half-block sides, and the rule on row+1 leaves a gap under its name,
+ * so the tab opens into the body below it. */
 void tabs_draw(uint8_t row, const char *const *names, uint8_t n, uint8_t active)
 {
-  uint8_t i, p = 0;
+  uint8_t i, p = 1, gap = 0, gap_end = 0;
   const char *s;
 
-  con_fill(row, 0, CON_COLS, ' ');
+  linebuf[0] = ' ';
   for (i = 0; i < n && p < CON_COLS - 16; i++) {
-    linebuf[p++] = '[';
+    linebuf[p++] = (i == active) ? GFX_TAB_LEFT : ' ';
     if (i == active)
-      linebuf[p++] = '*';
+      gap = p;
     for (s = names[i]; *s; s++)
       linebuf[p++] = *s;
     if (i == active)
-      linebuf[p++] = '*';
-    linebuf[p++] = ']';
+      gap_end = p;
+    linebuf[p++] = (i == active) ? GFX_TAB_RIGHT : ' ';
     linebuf[p++] = ' ';
   }
+  while (p < CON_COLS)
+    linebuf[p++] = ' ';
   linebuf[p] = 0;
-  con_put(row, 1, linebuf);
+  con_put(row, 0, linebuf);
+
+  for (p = 0; p < CON_COLS; p++)
+    linebuf[p] = (p >= gap && p < gap_end) ? ' ' : GFX_RULE_TOP;
+  con_put(row + 1, 0, linebuf);
 }
 
 void msg_draw(uint8_t row, const char *text)

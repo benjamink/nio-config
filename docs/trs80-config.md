@@ -29,6 +29,11 @@ The 4P has no ESC or TAB key, and its arrows are control codes (measured in MAME
 
 There is no reverse video: the selected row is marked `>`. Text fields edit at the end only.
 
+Rules, the Browse pane divider and the active tab are drawn with the Model 4 2x3 block graphics
+(`src/platform/trs80/trs80_glyphs.h`); the active tab stands between half-block sides with a gap in
+the rule beneath it. The MAME screen dump shows those bytes as `#`, so tests see the active tab as
+`#Browse#`.
+
 ## Files
 
 - `trs80/` Makefile, `crt0.asm`, `config.c`; sources in `src/platform/trs80/` (`config_ui.c` screens,
