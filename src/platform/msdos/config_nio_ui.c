@@ -7,7 +7,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #undef getch
 #undef ungetch
@@ -280,33 +279,54 @@ static void dos_format_size_compact(char *out, uint32_t size)
     sprintf(out, "%11u%s", whole, suffix[unit]);
 }
 
+/* mtime is UTC seconds since 1970.  Convert it here rather than with
+ * localtime(): that pulls Watcom's time-zone code (about 2.5 KB) into a
+ * small-model program with no code space left, and with TZ unset it assumes
+ * US Eastern time.  1970-2099: every fourth year is a leap year. */
 static void dos_format_entry_date(config_nio_state_t *state, char *out, uint32_t mtime)
 {
-  time_t t;
-  struct tm *tmv;
+  static const unsigned char mdays[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+  unsigned days;
+  unsigned y;
+  unsigned m;
+  unsigned dim;
+  unsigned char leap;
 
   if (mtime == 0) {
     sprintf(out, "%c%c-%c%c-%c%c", '?', '?', '?', '?', '?', '?');
     return;
   }
 
-  t = (time_t) mtime;
-  tmv = localtime(&t);
-  if (!tmv) {
-    sprintf(out, "%c%c-%c%c-%c%c", '?', '?', '?', '?', '?', '?');
-    return;
+  days = (unsigned) (mtime / 86400UL);
+  y = 1970 + 4 * (days / 1461);
+  days %= 1461;
+  leap = 0;
+  if (days >= 365) {
+    days -= 365;
+    y++;
+    if (days >= 365) {
+      days -= 365;
+      y++;
+      leap = 1;
+      if (days >= 366) {
+        days -= 366;
+        y++;
+        leap = 0;
+      }
+    }
   }
-  if (state->prefs.date_format == CONFIG_NIO_PREF_DATE_YDM) {
-    sprintf(out, "%02u-%02u-%02u",
-            (unsigned) ((tmv->tm_year + 1900) % 100),
-            (unsigned) tmv->tm_mday,
-            (unsigned) (tmv->tm_mon + 1));
-  } else {
-    sprintf(out, "%02u-%02u-%02u",
-            (unsigned) ((tmv->tm_year + 1900) % 100),
-            (unsigned) (tmv->tm_mon + 1),
-            (unsigned) tmv->tm_mday);
+  for (m = 0; m < 11; m++) {
+    dim = mdays[m] + (m == 1 && leap);
+    if (days < dim)
+      break;
+    days -= dim;
   }
+  m++;
+  days++;
+  if (state->prefs.date_format == CONFIG_NIO_PREF_DATE_YDM)
+    sprintf(out, "%02u-%02u-%02u", y % 100, days, m);
+  else
+    sprintf(out, "%02u-%02u-%02u", y % 100, m, days);
 }
 
 static void dos_draw_browser_entry(config_nio_state_t *state, uint8_t index,
