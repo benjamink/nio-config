@@ -892,6 +892,41 @@ static void dos_draw_slot_line(WINDOW *win, int y, uint8_t slot,
   }
 }
 
+/* What is on each drive now, in KB (0: nothing), for the drives config-nio has
+ * no mapping for: FUJINET.SYS mounts the boot disk (the utility disk with this
+ * program) on the first one before config-nio runs, so "(unassigned)" would be
+ * wrong there.  Read once at start, through the driver's unit map and the disk
+ * device's Info command (version, flags, reserved u16, slot, type, sector size
+ * u16, sector count u32). */
+static uint16_t dos_live_kb[FNCTL_MAX_UNITS];
+
+static void dos_read_live_mounts(void)
+{
+  uint8_t unit;
+  uint8_t slot;
+  uint8_t status;
+  uint8_t req[2];
+  uint8_t resp[16];
+  uint16_t len;
+  uint32_t kb;
+
+  for (unit = 0; unit < FNCTL_MAX_UNITS; unit++) {
+    dos_live_kb[unit] = 0;
+    if (!fnctl_get_unit_slot(unit, &slot))
+      continue;
+    req[0] = 1;                       /* DiskDevice version */
+    req[1] = (uint8_t) (slot + 1);    /* the driver's slots are 0-based */
+    if (!fnctl_nio_call(0xFC, 0x05, req, sizeof(req), resp, sizeof(resp),
+                        &status, &len) ||
+        status != 0 || len < 12 || resp[0] != 1 || (resp[1] & 0x01) == 0)
+      continue;
+    kb = ((uint32_t) resp[8] | ((uint32_t) resp[9] << 8) |
+          ((uint32_t) resp[10] << 16) | ((uint32_t) resp[11] << 24)) *
+         (uint32_t) (resp[6] | (resp[7] << 8)) / 1024UL;
+    dos_live_kb[unit] = kb > 65535UL ? 65535U : (kb ? (uint16_t) kb : 1U);
+  }
+}
+
 static void dos_draw_mapping_line(WINDOW *win, int y, config_nio_state_t *state,
                                   uint8_t unit, int selected, int active)
 {
@@ -904,6 +939,8 @@ static void dos_draw_mapping_line(WINDOW *win, int y, config_nio_state_t *state,
   if (mapping->valid) {
     wprintw(win, "->%u %s", (unsigned) mapping->slot,
             mapping->readonly ? " ro" : " rw");
+  } else if (dos_live_kb[unit]) {
+    wprintw(win, "(mounted %uK)", (unsigned) dos_live_kb[unit]);
   } else {
     dos_curses_print_clip(win, "(unassigned)", 17);
   }
@@ -2388,6 +2425,7 @@ int config_nio_ui_run(config_nio_state_t *state)
     dos_selected_unit = 0;
 
   (void) config_nio_refresh_slots(state);
+  dos_read_live_mounts();
   dos_screen = DOS_SCREEN_SLOTS;
   dos_focus = 0;
   dos_browse_focus = 0;
