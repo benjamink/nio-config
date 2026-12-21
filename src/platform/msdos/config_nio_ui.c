@@ -507,8 +507,18 @@ static int dos_curses_prompt(const char *title, const char *label,
   return result;
 }
 
+/* What the quit dialog chose. */
+#define DOS_QUIT_CANCEL 0
+#define DOS_QUIT_ONLY 1
+#define DOS_QUIT_MOUNT 2
+
+/* Asks how to leave. FUJINET.SYS unmounts every drive when the PC starts, so
+   the drive assignments only take effect when they are mounted on the way out:
+   "Mount+Quit" (the default) does that, "Quit" leaves without mounting. */
 static int dos_confirm_quit(void)
 {
+  static const char *const labels[3] = { " < Mount+Quit > ", " < Quit > ", " < Cancel > " };
+  static const int choices[3] = { DOS_QUIT_MOUNT, DOS_QUIT_ONLY, DOS_QUIT_CANCEL };
   int key;
   int selected;
   int result;
@@ -517,16 +527,18 @@ static int dos_confirm_quit(void)
   int w;
   int h;
   int row;
+  int i;
+  int bx;
 
-  x = 19;
+  x = 15;
   y = 8;
-  w = 42;
-  h = 7;
+  w = 50;
+  h = 8;
   timeout(-1);
   wtimeout(stdscr, -1);
   flushinp();
-  selected = 1;
-  result = 0;
+  selected = 0;
+  result = DOS_QUIT_CANCEL;
 
   for (;;) {
     attrset(COLOR_PAIR(DOS_COLOR_STATUS));
@@ -544,30 +556,36 @@ static int dos_confirm_quit(void)
     mvaddch(y + h - 1, x + w - 1, ACS_LRCORNER);
     mvaddnstr(y, x + 2, " Confirmation ", w - 4);
     mvaddstr(y + 2, x + 4, "Quit CONFIG NIO?");
-    attrset(selected == 0 ? COLOR_PAIR(DOS_COLOR_BUTTON_SELECT) :
-             COLOR_PAIR(DOS_COLOR_BUTTON));
-    mvaddstr(y + 4, x + 9, " < Ok > ");
-    attrset(selected == 1 ? COLOR_PAIR(DOS_COLOR_BUTTON_SELECT) :
-             COLOR_PAIR(DOS_COLOR_BUTTON));
-    mvaddstr(y + 4, x + 21, " < Cancel > ");
+    mvaddstr(y + 3, x + 4, "Drives are only mounted by Mount+Quit.");
+    bx = x + 4;
+    for (i = 0; i < 3; i++) {
+      attrset(selected == i ? COLOR_PAIR(DOS_COLOR_BUTTON_SELECT) :
+               COLOR_PAIR(DOS_COLOR_BUTTON));
+      mvaddstr(y + 5, bx, labels[i]);
+      bx += (int) strlen(labels[i]) + 1;
+    }
     attrset(COLOR_PAIR(DOS_COLOR_STATUS));
     refresh();
 
     key = wgetch(stdscr);
     if (dos_key_is_escape(key) || key == 'c' || key == 'C') {
-      result = 0;
+      result = DOS_QUIT_CANCEL;
       break;
     }
-    if (key == 'o' || key == 'O') {
-      result = 1;
+    if (key == 'm' || key == 'M') {
+      result = DOS_QUIT_MOUNT;
       break;
     }
-    if (key == DOS_KEY_TAB || key == KEY_LEFT || key == KEY_RIGHT) {
-      selected = !selected;
+    if (key == DOS_KEY_TAB || key == KEY_RIGHT) {
+      selected = (selected + 1) % 3;
+      continue;
+    }
+    if (key == KEY_LEFT) {
+      selected = (selected + 2) % 3;
       continue;
     }
     if (key == DOS_KEY_ENTER || key == '\n' || key == '\r') {
-      result = selected == 0;
+      result = choices[selected];
       break;
     }
   }
@@ -2080,10 +2098,16 @@ static int dos_handle_key(config_nio_state_t *state, int key)
     return dos_handle_pref_edit_key(state, key);
 
   if (dos_key_is_quit(key)) {
-    if (dos_confirm_quit())
+    switch (dos_confirm_quit()) {
+    case DOS_QUIT_MOUNT:
+      (void) config_nio_mount_mappings(state);
       return 0;
-    config_nio_set_status(state, "Quit cancelled");
-    return 1;
+    case DOS_QUIT_ONLY:
+      return 0;
+    default:
+      config_nio_set_status(state, "Quit cancelled");
+      return 1;
+    }
   }
   if (key == 'h' || key == 'H') {
     config_nio_set_status(state, "");
