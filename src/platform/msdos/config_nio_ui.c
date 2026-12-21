@@ -2241,11 +2241,13 @@ static void dos_map_selected(config_nio_state_t *state)
     config_nio_set_status(state, "Selected catalog entry is empty");
     return;
   }
+  /* A new assignment starts read-only (R makes it read/write); assigning
+     another slot to a drive keeps the mode it already has. */
+  if (!state->mappings[dos_selected_unit].valid)
+    state->mappings[dos_selected_unit].readonly = 1;
   state->mappings[dos_selected_unit].valid = 1;
   state->mappings[dos_selected_unit].slot =
     (uint8_t) (state->slot_start + dos_selected_slot);
-  if (!state->mappings[dos_selected_unit].readonly)
-    state->mappings[dos_selected_unit].readonly = 0;
   (void) config_nio_save_mappings(state);
   config_nio_set_status(state, "Assigned selected slot to selected drive");
 }
