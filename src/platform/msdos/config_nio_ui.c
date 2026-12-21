@@ -114,6 +114,7 @@ static void dos_clear_slot(config_nio_state_t *state);
 static void dos_edit_slot(config_nio_state_t *state);
 static void dos_win_title_focus(WINDOW *win, const char *title, int active);
 static void dos_set_list_attr(WINDOW *win, int selected, int active);
+static void dos_mark_row(WINDOW *win, int y, int selected);
 static void dos_draw_status(const char *help, const char *status);
 static const char *dos_browse_status(config_nio_state_t *state);
 static void dos_draw_pref_base(WINDOW *win, int y, uint8_t pref, const char *label);
@@ -341,6 +342,7 @@ static void dos_draw_browser_entry(config_nio_state_t *state, uint8_t index,
   entry = &state->entries[index];
   dos_set_list_attr(dos_main_win, index == dos_selected_entry,
                     dos_browse_focus == 0);
+  dos_mark_row(dos_main_win, (int) row + 3, index == dos_selected_entry);
   wmove(dos_main_win, (int) row + 3, 2);
   dos_format_entry_date(state, date_buf, entry->mtime);
   waddnstr(dos_main_win, date_buf, 8);
@@ -886,6 +888,13 @@ static void dos_set_list_attr(WINDOW *win, int selected, int active)
     wattrset(win, COLOR_PAIR(DOS_COLOR_BODY));
 }
 
+/* '>' in the column left of a list row marks the selected row, so the
+   selection shows on a monochrome monitor too, in both panes. */
+static void dos_mark_row(WINDOW *win, int y, int selected)
+{
+  mvwaddch(win, y, 1, selected ? '>' : ' ');
+}
+
 static void dos_draw_slot_line(WINDOW *win, int y, uint8_t slot,
                                const config_nio_slot_t *mount, int selected,
                                int active, int animate)
@@ -894,6 +903,7 @@ static void dos_draw_slot_line(WINDOW *win, int y, uint8_t slot,
   uint8_t offset;
 
   dos_set_list_attr(win, selected, active);
+  dos_mark_row(win, y, selected);
   mvwprintw(win, y, 2, "%u ", (unsigned) slot);
   uri_width = 44;
   if (mount->enabled && mount->uri[0]) {
@@ -953,6 +963,7 @@ static void dos_draw_mapping_line(WINDOW *win, int y, config_nio_state_t *state,
   mapping = &state->mappings[unit];
   config_nio_ui_drive_label(unit, dos_drive_label, sizeof(dos_drive_label));
   dos_set_list_attr(win, selected, active);
+  dos_mark_row(win, y, selected);
   mvwaddnstr(win, y, 2, dos_drive_label, 5);
   if (mapping->valid) {
     wprintw(win, "->%u %s", (unsigned) mapping->slot,
@@ -997,6 +1008,7 @@ static void dos_draw_hosts(config_nio_state_t *state)
   dos_win_title_focus(dos_main_win, " Hosts ", 1);
   for (i = 0; i < state->host_count; i++) {
     wattrset(dos_main_win, i == dos_selected_host ? COLOR_PAIR(DOS_COLOR_SELECT) : COLOR_PAIR(DOS_COLOR_BODY));
+    dos_mark_row(dos_main_win, (int) i + 2, i == dos_selected_host);
     mvwprintw(dos_main_win, (int) i + 2, 2, "%u ", (unsigned) i);
     dos_curses_print_tail(dos_main_win, state->hosts[i], 43);
   }
@@ -1630,6 +1642,7 @@ static void dos_draw_browser(config_nio_state_t *state)
       wattrset(dos_side_win, COLOR_PAIR(DOS_COLOR_INACTIVE_SELECT));
     else
       wattrset(dos_side_win, COLOR_PAIR(DOS_COLOR_BODY));
+    dos_mark_row(dos_side_win, (int) i + 2, selected);
     mvwprintw(dos_side_win, (int) i + 2, 2, "%u ", (unsigned) i);
     if (mount->enabled && mount->uri[0])
       dos_curses_print_tail(dos_side_win, mount->uri, 18);
