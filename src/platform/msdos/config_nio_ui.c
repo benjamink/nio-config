@@ -888,11 +888,15 @@ static void dos_set_list_attr(WINDOW *win, int selected, int active)
     wattrset(win, COLOR_PAIR(DOS_COLOR_BODY));
 }
 
-/* '>' in the column left of a list row marks the selected row, so the
+/* Code page 437's solid right-pointing triangle. A_ALTCHARSET makes PDCurses
+   draw the glyph; without it 0x10 is a control character and prints as ^P. */
+#define DOS_ROW_MARKER (A_ALTCHARSET | 0x10)
+
+/* The marker in the column left of a list row marks the selected row, so the
    selection shows on a monochrome monitor too, in both panes. */
 static void dos_mark_row(WINDOW *win, int y, int selected)
 {
-  mvwaddch(win, y, 1, selected ? '>' : ' ');
+  mvwaddch(win, y, 1, selected ? DOS_ROW_MARKER : (chtype) ' ');
 }
 
 static void dos_draw_slot_line(WINDOW *win, int y, uint8_t slot,
