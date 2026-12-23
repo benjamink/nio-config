@@ -7,7 +7,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #undef getch
 #undef ungetch
@@ -115,6 +114,7 @@ static void dos_clear_slot(config_nio_state_t *state);
 static void dos_edit_slot(config_nio_state_t *state);
 static void dos_win_title_focus(WINDOW *win, const char *title, int active);
 static void dos_set_list_attr(WINDOW *win, int selected, int active);
+static void dos_mark_row(WINDOW *win, int y, int selected);
 static void dos_draw_status(const char *help, const char *status);
 static const char *dos_browse_status(config_nio_state_t *state);
 static void dos_draw_pref_base(WINDOW *win, int y, uint8_t pref, const char *label);
@@ -280,33 +280,54 @@ static void dos_format_size_compact(char *out, uint32_t size)
     sprintf(out, "%11u%s", whole, suffix[unit]);
 }
 
+/* mtime is UTC seconds since 1970.  Convert it here rather than with
+ * localtime(): that pulls Watcom's time-zone code (about 2.5 KB) into a
+ * small-model program with no code space left, and with TZ unset it assumes
+ * US Eastern time.  1970-2099: every fourth year is a leap year. */
 static void dos_format_entry_date(config_nio_state_t *state, char *out, uint32_t mtime)
 {
-  time_t t;
-  struct tm *tmv;
+  static const unsigned char mdays[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+  unsigned days;
+  unsigned y;
+  unsigned m;
+  unsigned dim;
+  unsigned char leap;
 
   if (mtime == 0) {
     sprintf(out, "%c%c-%c%c-%c%c", '?', '?', '?', '?', '?', '?');
     return;
   }
 
-  t = (time_t) mtime;
-  tmv = localtime(&t);
-  if (!tmv) {
-    sprintf(out, "%c%c-%c%c-%c%c", '?', '?', '?', '?', '?', '?');
-    return;
+  days = (unsigned) (mtime / 86400UL);
+  y = 1970 + 4 * (days / 1461);
+  days %= 1461;
+  leap = 0;
+  if (days >= 365) {
+    days -= 365;
+    y++;
+    if (days >= 365) {
+      days -= 365;
+      y++;
+      leap = 1;
+      if (days >= 366) {
+        days -= 366;
+        y++;
+        leap = 0;
+      }
+    }
   }
-  if (state->prefs.date_format == CONFIG_NIO_PREF_DATE_YDM) {
-    sprintf(out, "%02u-%02u-%02u",
-            (unsigned) ((tmv->tm_year + 1900) % 100),
-            (unsigned) tmv->tm_mday,
-            (unsigned) (tmv->tm_mon + 1));
-  } else {
-    sprintf(out, "%02u-%02u-%02u",
-            (unsigned) ((tmv->tm_year + 1900) % 100),
-            (unsigned) (tmv->tm_mon + 1),
-            (unsigned) tmv->tm_mday);
+  for (m = 0; m < 11; m++) {
+    dim = mdays[m] + (m == 1 && leap);
+    if (days < dim)
+      break;
+    days -= dim;
   }
+  m++;
+  days++;
+  if (state->prefs.date_format == CONFIG_NIO_PREF_DATE_YDM)
+    sprintf(out, "%02u-%02u-%02u", y % 100, days, m);
+  else
+    sprintf(out, "%02u-%02u-%02u", y % 100, m, days);
 }
 
 static void dos_draw_browser_entry(config_nio_state_t *state, uint8_t index,
@@ -321,6 +342,7 @@ static void dos_draw_browser_entry(config_nio_state_t *state, uint8_t index,
   entry = &state->entries[index];
   dos_set_list_attr(dos_main_win, index == dos_selected_entry,
                     dos_browse_focus == 0);
+  dos_mark_row(dos_main_win, (int) row + 3, index == dos_selected_entry);
   wmove(dos_main_win, (int) row + 3, 2);
   dos_format_entry_date(state, date_buf, entry->mtime);
   waddnstr(dos_main_win, date_buf, 8);
@@ -487,8 +509,18 @@ static int dos_curses_prompt(const char *title, const char *label,
   return result;
 }
 
+/* What the quit dialog chose. */
+#define DOS_QUIT_CANCEL 0
+#define DOS_QUIT_ONLY 1
+#define DOS_QUIT_MOUNT 2
+
+/* Asks how to leave. FUJINET.SYS unmounts every drive when the PC starts, so
+   the drive assignments only take effect when they are mounted on the way out:
+   "Mount+Quit" (the default) does that, "Quit" leaves without mounting. */
 static int dos_confirm_quit(void)
 {
+  static const char *const labels[3] = { " < Mount+Quit > ", " < Quit > ", " < Cancel > " };
+  static const int choices[3] = { DOS_QUIT_MOUNT, DOS_QUIT_ONLY, DOS_QUIT_CANCEL };
   int key;
   int selected;
   int result;
@@ -497,16 +529,18 @@ static int dos_confirm_quit(void)
   int w;
   int h;
   int row;
+  int i;
+  int bx;
 
-  x = 19;
+  x = 15;
   y = 8;
-  w = 42;
-  h = 7;
+  w = 50;
+  h = 8;
   timeout(-1);
   wtimeout(stdscr, -1);
   flushinp();
-  selected = 1;
-  result = 0;
+  selected = 0;
+  result = DOS_QUIT_CANCEL;
 
   for (;;) {
     attrset(COLOR_PAIR(DOS_COLOR_STATUS));
@@ -524,30 +558,36 @@ static int dos_confirm_quit(void)
     mvaddch(y + h - 1, x + w - 1, ACS_LRCORNER);
     mvaddnstr(y, x + 2, " Confirmation ", w - 4);
     mvaddstr(y + 2, x + 4, "Quit CONFIG NIO?");
-    attrset(selected == 0 ? COLOR_PAIR(DOS_COLOR_BUTTON_SELECT) :
-             COLOR_PAIR(DOS_COLOR_BUTTON));
-    mvaddstr(y + 4, x + 9, " < Ok > ");
-    attrset(selected == 1 ? COLOR_PAIR(DOS_COLOR_BUTTON_SELECT) :
-             COLOR_PAIR(DOS_COLOR_BUTTON));
-    mvaddstr(y + 4, x + 21, " < Cancel > ");
+    mvaddstr(y + 3, x + 4, "Drives are only mounted by Mount+Quit.");
+    bx = x + 4;
+    for (i = 0; i < 3; i++) {
+      attrset(selected == i ? COLOR_PAIR(DOS_COLOR_BUTTON_SELECT) :
+               COLOR_PAIR(DOS_COLOR_BUTTON));
+      mvaddstr(y + 5, bx, labels[i]);
+      bx += (int) strlen(labels[i]) + 1;
+    }
     attrset(COLOR_PAIR(DOS_COLOR_STATUS));
     refresh();
 
     key = wgetch(stdscr);
     if (dos_key_is_escape(key) || key == 'c' || key == 'C') {
-      result = 0;
+      result = DOS_QUIT_CANCEL;
       break;
     }
-    if (key == 'o' || key == 'O') {
-      result = 1;
+    if (key == 'm' || key == 'M') {
+      result = DOS_QUIT_MOUNT;
       break;
     }
-    if (key == DOS_KEY_TAB || key == KEY_LEFT || key == KEY_RIGHT) {
-      selected = !selected;
+    if (key == DOS_KEY_TAB || key == KEY_RIGHT) {
+      selected = (selected + 1) % 3;
+      continue;
+    }
+    if (key == KEY_LEFT) {
+      selected = (selected + 2) % 3;
       continue;
     }
     if (key == DOS_KEY_ENTER || key == '\n' || key == '\r') {
-      result = selected == 0;
+      result = choices[selected];
       break;
     }
   }
@@ -848,6 +888,17 @@ static void dos_set_list_attr(WINDOW *win, int selected, int active)
     wattrset(win, COLOR_PAIR(DOS_COLOR_BODY));
 }
 
+/* Code page 437's solid right-pointing triangle. A_ALTCHARSET makes PDCurses
+   draw the glyph; without it 0x10 is a control character and prints as ^P. */
+#define DOS_ROW_MARKER (A_ALTCHARSET | 0x10)
+
+/* The marker in the column left of a list row marks the selected row, so the
+   selection shows on a monochrome monitor too, in both panes. */
+static void dos_mark_row(WINDOW *win, int y, int selected)
+{
+  mvwaddch(win, y, 1, selected ? DOS_ROW_MARKER : (chtype) ' ');
+}
+
 static void dos_draw_slot_line(WINDOW *win, int y, uint8_t slot,
                                const config_nio_slot_t *mount, int selected,
                                int active, int animate)
@@ -856,6 +907,7 @@ static void dos_draw_slot_line(WINDOW *win, int y, uint8_t slot,
   uint8_t offset;
 
   dos_set_list_attr(win, selected, active);
+  dos_mark_row(win, y, selected);
   mvwprintw(win, y, 2, "%u ", (unsigned) slot);
   uri_width = 44;
   if (mount->enabled && mount->uri[0]) {
@@ -872,6 +924,41 @@ static void dos_draw_slot_line(WINDOW *win, int y, uint8_t slot,
   }
 }
 
+/* What is on each drive now, in KB (0: nothing), for the drives config-nio has
+ * no mapping for: FUJINET.SYS mounts the boot disk (the utility disk with this
+ * program) on the first one before config-nio runs, so "(unassigned)" would be
+ * wrong there.  Read once at start, through the driver's unit map and the disk
+ * device's Info command (version, flags, reserved u16, slot, type, sector size
+ * u16, sector count u32). */
+static uint16_t dos_live_kb[FNCTL_MAX_UNITS];
+
+static void dos_read_live_mounts(void)
+{
+  uint8_t unit;
+  uint8_t slot;
+  uint8_t status;
+  uint8_t req[2];
+  uint8_t resp[16];
+  uint16_t len;
+  uint32_t kb;
+
+  for (unit = 0; unit < FNCTL_MAX_UNITS; unit++) {
+    dos_live_kb[unit] = 0;
+    if (!fnctl_get_unit_slot(unit, &slot))
+      continue;
+    req[0] = 1;                       /* DiskDevice version */
+    req[1] = (uint8_t) (slot + 1);    /* the driver's slots are 0-based */
+    if (!fnctl_nio_call(0xFC, 0x05, req, sizeof(req), resp, sizeof(resp),
+                        &status, &len) ||
+        status != 0 || len < 12 || resp[0] != 1 || (resp[1] & 0x01) == 0)
+      continue;
+    kb = ((uint32_t) resp[8] | ((uint32_t) resp[9] << 8) |
+          ((uint32_t) resp[10] << 16) | ((uint32_t) resp[11] << 24)) *
+         (uint32_t) (resp[6] | (resp[7] << 8)) / 1024UL;
+    dos_live_kb[unit] = kb > 65535UL ? 65535U : (kb ? (uint16_t) kb : 1U);
+  }
+}
+
 static void dos_draw_mapping_line(WINDOW *win, int y, config_nio_state_t *state,
                                   uint8_t unit, int selected, int active)
 {
@@ -880,10 +967,13 @@ static void dos_draw_mapping_line(WINDOW *win, int y, config_nio_state_t *state,
   mapping = &state->mappings[unit];
   config_nio_ui_drive_label(unit, dos_drive_label, sizeof(dos_drive_label));
   dos_set_list_attr(win, selected, active);
+  dos_mark_row(win, y, selected);
   mvwaddnstr(win, y, 2, dos_drive_label, 5);
   if (mapping->valid) {
     wprintw(win, "->%u %s", (unsigned) mapping->slot,
             mapping->readonly ? " ro" : " rw");
+  } else if (dos_live_kb[unit]) {
+    wprintw(win, "(mounted %uK)", (unsigned) dos_live_kb[unit]);
   } else {
     dos_curses_print_clip(win, "(unassigned)", 17);
   }
@@ -922,6 +1012,7 @@ static void dos_draw_hosts(config_nio_state_t *state)
   dos_win_title_focus(dos_main_win, " Hosts ", 1);
   for (i = 0; i < state->host_count; i++) {
     wattrset(dos_main_win, i == dos_selected_host ? COLOR_PAIR(DOS_COLOR_SELECT) : COLOR_PAIR(DOS_COLOR_BODY));
+    dos_mark_row(dos_main_win, (int) i + 2, i == dos_selected_host);
     mvwprintw(dos_main_win, (int) i + 2, 2, "%u ", (unsigned) i);
     dos_curses_print_tail(dos_main_win, state->hosts[i], 43);
   }
@@ -1555,6 +1646,7 @@ static void dos_draw_browser(config_nio_state_t *state)
       wattrset(dos_side_win, COLOR_PAIR(DOS_COLOR_INACTIVE_SELECT));
     else
       wattrset(dos_side_win, COLOR_PAIR(DOS_COLOR_BODY));
+    dos_mark_row(dos_side_win, (int) i + 2, selected);
     mvwprintw(dos_side_win, (int) i + 2, 2, "%u ", (unsigned) i);
     if (mount->enabled && mount->uri[0])
       dos_curses_print_tail(dos_side_win, mount->uri, 18);
@@ -2023,10 +2115,16 @@ static int dos_handle_key(config_nio_state_t *state, int key)
     return dos_handle_pref_edit_key(state, key);
 
   if (dos_key_is_quit(key)) {
-    if (dos_confirm_quit())
+    switch (dos_confirm_quit()) {
+    case DOS_QUIT_MOUNT:
+      (void) config_nio_mount_mappings(state);
       return 0;
-    config_nio_set_status(state, "Quit cancelled");
-    return 1;
+    case DOS_QUIT_ONLY:
+      return 0;
+    default:
+      config_nio_set_status(state, "Quit cancelled");
+      return 1;
+    }
   }
   if (key == 'h' || key == 'H') {
     config_nio_set_status(state, "");
@@ -2160,11 +2258,13 @@ static void dos_map_selected(config_nio_state_t *state)
     config_nio_set_status(state, "Selected catalog entry is empty");
     return;
   }
+  /* A new assignment starts read-only (R makes it read/write); assigning
+     another slot to a drive keeps the mode it already has. */
+  if (!state->mappings[dos_selected_unit].valid)
+    state->mappings[dos_selected_unit].readonly = 1;
   state->mappings[dos_selected_unit].valid = 1;
   state->mappings[dos_selected_unit].slot =
     (uint8_t) (state->slot_start + dos_selected_slot);
-  if (!state->mappings[dos_selected_unit].readonly)
-    state->mappings[dos_selected_unit].readonly = 0;
   (void) config_nio_save_mappings(state);
   config_nio_set_status(state, "Assigned selected slot to selected drive");
 }
@@ -2368,6 +2468,7 @@ int config_nio_ui_run(config_nio_state_t *state)
     dos_selected_unit = 0;
 
   (void) config_nio_refresh_slots(state);
+  dos_read_live_mounts();
   dos_screen = DOS_SCREEN_SLOTS;
   dos_focus = 0;
   dos_browse_focus = 0;
