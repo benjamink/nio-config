@@ -8,7 +8,7 @@
         .import cursor
         .importzp ptr1, ptr2, tmp1, tmp2
 
-        .include "oslib/os.inc"
+        .import         OSWRCH
 
         .code
 

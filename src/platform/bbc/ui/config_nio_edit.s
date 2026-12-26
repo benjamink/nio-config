@@ -10,7 +10,7 @@
         .import _config_nio_bbc_edit_width
         .importzp ptr1
 
-        .include "oslib/os.inc"
+        .import         OSWRCH
         .include "../bbc_keycodes.inc"
 
         .code

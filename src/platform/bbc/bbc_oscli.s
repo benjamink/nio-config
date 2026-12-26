@@ -1,6 +1,6 @@
         .export _bbc_oscli
 
-        .include "oslib/os.inc"
+        .import         OSCLI
 
 .code
 

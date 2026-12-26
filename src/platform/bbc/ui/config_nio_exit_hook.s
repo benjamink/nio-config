@@ -9,8 +9,6 @@
         .import OSBYTE
         .import _clrscr
 
-        .include "oslib/os.inc"
-
         .code
 
 bbc_exit_hook:
