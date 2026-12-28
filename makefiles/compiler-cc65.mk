@@ -5,7 +5,8 @@ ATARI_LINK_CONFIG ?= makefiles/cc65-atari-nio.cfg
 C64_LINK_CONFIG ?= makefiles/cc65-c64-nio.cfg
 BBC_START_ADDRESS ?= 0x1900
 
-CFLAGS += -Osir -O $(EXTRA_DEFS)
+# Without cc65's extra inlining (-Oi), which costs 0.4K on the BBC and 1.3K on the Atari.
+CFLAGS += -Osr -O $(EXTRA_DEFS)
 # Atari: static locals shrink the code by about 1.2K (the program has no
 # recursion); the C stack is small to match.
 ifeq ($(TARGET),atari)
