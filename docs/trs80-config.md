@@ -24,10 +24,22 @@ The 4P has no ESC or TAB key, and its arrows are control codes (measured in MAME
 | H B S W | jump to Hosts / Browse / Slots / Setup |
 | Q | quit |
 | X / R | (drives) eject / toggle read-only; (Browse files) R reloads the folder |
+| C P | (Browse) mark the selected file for copying / paste it into the folder on screen |
+| X | (Browse files) forget the marked file |
 | A E D | (Hosts) add / edit / delete a host |
 | N J D Z | (Setup) scan Wi-Fi, join by name, date order, file size style |
 
-There is no reverse video: the selected row is marked `>`. Text fields edit at the end only.
+Letter commands work in either case. There is no reverse video: the selected row is marked `>`. Text fields edit at
+the end only.
+
+## Copying a file
+
+`C` on a file in Browse marks it; the line under the list then names it. Go to any host and folder and press `P`.
+The FujiNet makes the copy itself. CONFIG asks before replacing a file of the same name (`Y` replaces), shows the
+progress and re-reads the folder afterwards. **Hold** BREAK to cancel, which removes the incomplete file: interrupts
+are off during each step (about half a second), so a short tap can go unnoticed. Folders cannot be copied, and a name
+too long for this client is refused. The mark is kept after a failure or a declined replace; `X` forgets it. Firmware
+without the copy command answers "Update FujiNet firmware to copy".
 
 Rules, the Browse pane divider and the active tab are drawn with the Model 4 2x3 block graphics
 (`src/platform/trs80/trs80_glyphs.h`); the active tab stands between half-block sides with a gap in
@@ -77,7 +89,9 @@ uninitialised data from the file and fails the build if the image would leave le
 down from D000h into the top of the uninitialised data. LS-DOS enters at
 SP near 02DCh; `crt0.asm` moves the stack to D000h. Interrupts are off while a request is in flight.
 
-To fit, the build uses z88dk's `-O3` peephole rules.
+To fit, the build uses z88dk's `-O3` peephole rules, the widgets and screens share one line buffer (`ui_line`),
+`wifi_trs80.c` borrows `fnsvc_req_buf` for its request and reply, and `config_ui.c` builds strings through a few
+`__FASTCALL__` helpers. Under sccz80 a `static` local costs much less code than a stack local.
 
 ## z88dk pitfalls (found the hard way)
 

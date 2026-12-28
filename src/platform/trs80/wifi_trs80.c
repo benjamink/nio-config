@@ -1,5 +1,6 @@
 #include "wifi_trs80.h"
 #include "fnctl.h"
+#include "fnsvc.h"
 
 #include <string.h>
 
@@ -10,14 +11,20 @@
 #define CMD_TRY_JOIN 0x06
 #define CMD_JOIN_STATUS 0x07
 
-static uint8_t req[3 + WIFI_SSID_MAX + 64];
-static uint8_t reply[WIFI_SCAN_MAX * 44 + 8];
+/* Request and reply share fnsvc's request buffer: nothing else uses it while a Wi-Fi call runs. */
+#define REQ_LEN (3 + WIFI_SSID_MAX + 64)
+#define REPLY_LEN (WIFI_SCAN_MAX * 44 + 8)
+#if REQ_LEN + REPLY_LEN > FNSVC_IO_BUF_SIZE
+#error "the Wi-Fi request and reply do not fit in fnsvc_req_buf"
+#endif
+#define req fnsvc_req_buf
+#define reply (fnsvc_req_buf + REQ_LEN)
 
 static int call(uint8_t cmd, uint16_t req_len, uint16_t *len)
 {
   uint8_t status;
 
-  if (!fnctl_nio_call(DEV_WIFI, cmd, req, req_len, reply, sizeof(reply), &status, len))
+  if (!fnctl_nio_call(DEV_WIFI, cmd, req, req_len, reply, REPLY_LEN, &status, len))
     return 0;
   return status == 0 && *len >= 1 && reply[0] == PROTO;
 }
@@ -44,8 +51,8 @@ int wifi_status(uint8_t *link_state, char *ip, uint8_t ip_cap)
 
 int wifi_scan(uint16_t offset, wifi_net_t *nets, uint8_t *count, uint8_t *more)
 {
-  uint16_t len, at;
-  uint8_t i, n, sl;
+  static uint16_t len, at;
+  static uint8_t i, n, sl;
 
   req[0] = PROTO;
   req[1] = (uint8_t) offset;

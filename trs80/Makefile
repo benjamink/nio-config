@@ -22,7 +22,7 @@ NIO     = $(BUILD)/fnsvc.o $(BUILD)/fnctl_trs80.o $(BUILD)/fn_raw_trs80.o $(SRC)
 LIBSRC  = fn_appstore_common fn_appstore_default fn_appstore_read fn_appstore_write fn_appstore_delete \
           fn_slot_catalog_common fn_slot_catalog_default fn_slot_catalog_get fn_slot_catalog_put \
           fn_slot_catalog_delete fn_slot_catalog_validate_default fn_slot_catalog_range fn_slot_catalog_next_entry
-STORE   = $(BUILD)/config_nio_store.o $(BUILD)/config_nio_state.o $(BUILD)/config_nio_tables.o \
+STORE   = $(BUILD)/config_nio_store.o $(BUILD)/config_nio_state.o $(BUILD)/config_nio_tables.o $(BUILD)/config_nio_copy.o \
           $(LIBSRC:%=$(BUILD)/%.o)
 
 PROGS   = hello keyprobe uidemo nio_selftest store_selftest config

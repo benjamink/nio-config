@@ -3,6 +3,7 @@
         SECTION code_compiler
         PUBLIC  _con_r, _con_c, _con_ch, _con_cmdp
         PUBLIC  _dos_drive_enabled_raw, _dos_exec_raw
+        PUBLIC  _con_break_raw
         PUBLIC  _con_putc_raw, _con_cursor_raw, _con_key_raw, _con_rle_raw
 
 _con_putc_raw:                  ; @VDCTL B=2: character _con_ch at (_con_r,_con_c)
@@ -42,6 +43,33 @@ _con_key_raw:                   ; @KEY: wait for a key; returns it in HL
         rst     0x28
         pop     iy
         pop     ix
+        ld      l,a
+        ld      h,0
+        ret
+
+_con_break_raw:                 ; HL = 1 if BREAK was pressed: @CKBRKC, then drain @KBD (neither waits for a key)
+        push    ix
+        push    iy
+        xor     a
+        ld      (brk_seen),a
+        ld      a,106           ; @CKBRKC: NZ when the BREAK flag was set (and clears it)
+        rst     0x28
+        jr      z,brk_keys
+        ld      a,1
+        ld      (brk_seen),a
+brk_keys:
+        ld      a,8             ; @KBD: Z and A = the next typed-ahead key, NZ when there is none
+        rst     0x28
+        jr      nz,brk_done
+        cp      0x80
+        jr      nz,brk_keys
+        ld      a,1
+        ld      (brk_seen),a
+        jr      brk_keys
+brk_done:
+        pop     iy
+        pop     ix
+        ld      a,(brk_seen)
         ld      l,a
         ld      h,0
         ret
@@ -124,6 +152,7 @@ rle_wrap:                       ; past the right edge: carry the excess onto the
         SECTION data_compiler
 rle_left:  defb 0
 rle_right: defb 0
+brk_seen:  defb 0
 _con_cmdp: defw 0
 _con_r:  defb 0
 _con_c:  defb 0

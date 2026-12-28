@@ -20,6 +20,7 @@
 #define ROW_PATH 3
 #define ROW_LIST 4
 #define ROW_INFO 17
+#define ROW_COPY (ROW_INFO + 2)
 #define ROW_HINT 22
 #define ROW_MSG 23
 
@@ -33,6 +34,8 @@ static uint8_t tab = TAB_BROWSE;
 static uint8_t pane = PANE_FILES;
 static uint8_t cur_host;
 static uint8_t quit;
+/* The file marked with C, waiting to be pasted with P into the folder on screen; "" when none. */
+static char copy_src[CONFIG_NIO_URI_MAX + 1];
 
 /* Browse: the current page of the folder is in st.entries; page_base is the absolute index of its first entry. */
 static uint16_t page_base;
@@ -48,7 +51,7 @@ static wifi_net_t nets[WIFI_SCAN_MAX];
 static uint8_t net_count;
 static char wifi_line[40];
 
-static char linebuf[CON_COLS + 1];
+#define linebuf ui_line
 /* uri_buf and name_buf start out holding the run-length coded splash logo: splash_draw() reads it before the
  * first FujiNet request, and both buffers are always written before they are read. The logo so costs no
  * memory, only bytes in the /CMD (they move from bss to data). */
@@ -63,31 +66,72 @@ static char scratch[URI_BUF_LEN + NAME_BUF_LEN] = {SPLASH_DATA};
 
 /* ---------------------------------------------------------------- helpers */
 
-static void put_uint(char *out, uint32_t v, uint8_t *pos)
-{
-  char tmp[11];
-  uint8_t n = 0;
+/* Strings are built at `lp`, in linebuf; line_end() terminates and returns linebuf. A cursor and these small
+ * fastcall helpers make far less code under sccz80 than an index into the buffer in every caller. */
+static char *lp;
 
-  do {
-    tmp[n++] = (char) ('0' + v % 10);
-    v /= 10;
-  } while (v);
-  while (n)
-    out[(*pos)++] = tmp[--n];
+static void line_start(void)
+{
+  lp = linebuf;
 }
 
-static void put_size(char *out, uint32_t size, uint8_t *pos)
+static const char *line_end(void)
 {
+  *lp = 0;
+  return linebuf;
+}
+
+static void __FASTCALL__ addc(char c)
+{
+  *lp++ = c;
+}
+
+static void __FASTCALL__ add(const char *s)
+{
+  while (*s)
+    *lp++ = *s++;
+}
+
+/* `s`, stopping at column `end` of linebuf. */
+static void add_to(const char *s, uint8_t end)
+{
+  while (*s && lp < linebuf + end)
+    *lp++ = *s++;
+}
+
+static void __FASTCALL__ pad_to(uint8_t col)
+{
+  while (lp < linebuf + col)
+    *lp++ = ' ';
+}
+
+static void __FASTCALL__ add_uint(uint32_t v)
+{
+  static char tmp[11];
+  static uint8_t n;
+
+  n = sizeof(tmp) - 1;
+  do {
+    tmp[--n] = (char) ('0' + v % 10);
+    v /= 10;
+  } while (v);
+  add(&tmp[n]);
+}
+
+static void __FASTCALL__ add_size(uint32_t size)
+{
+  static char unit;
+
+  unit = 'B';
   if (size >= 1048576UL) {
-    put_uint(out, size / 1048576UL, pos);
-    out[(*pos)++] = 'M';
+    size /= 1048576UL;
+    unit = 'M';
   } else if (size >= 1024) {
-    put_uint(out, size / 1024, pos);
-    out[(*pos)++] = 'K';
-  } else {
-    put_uint(out, size, pos);
-    out[(*pos)++] = 'B';
+    size /= 1024;
+    unit = 'K';
   }
+  add_uint(size);
+  addc(unit);
 }
 
 static const char *base_name(const char *uri)
@@ -125,6 +169,11 @@ static uint8_t drive_mounted(uint8_t unit)
   return st.slots[unit].enabled && st.slots[unit].uri[0];
 }
 
+static uint8_t drive_readonly(uint8_t unit)
+{
+  return strcmp(st.slots[unit].mode, "r") == 0;
+}
+
 /* Drive :0 holds the boot disk (LS-DOS, the F* commands and CONFIG itself). Replacing it from inside
  * CONFIG would strand the user without them until a full restart, so CONFIG leaves it alone; FMOUNT
  * can still change it deliberately. */
@@ -138,32 +187,21 @@ static uint8_t boot_drive_guard(uint8_t unit)
 
 static const char *drive_item(uint16_t unit, void *ctx)
 {
-  uint8_t n = 0;
-  const char *name;
-
   (void) ctx;
-  linebuf[n++] = ':';
-  linebuf[n++] = (char) ('0' + unit);
-  linebuf[n++] = ' ';
+  line_start();
+  addc(':');
+  addc((char) ('0' + unit));
+  addc(' ');
   if (unit == 0) {
-    const char *b = "(boot disk)";
-    while (*b)
-      linebuf[n++] = *b++;
+    add("(boot disk)");
   } else if (drive_mounted((uint8_t) unit)) {
-    name = base_name(st.slots[unit].uri);
-    while (*name && n < 14)
-      linebuf[n++] = *name++;
-    while (n < 15)
-      linebuf[n++] = ' ';
-    linebuf[n++] = strcmp(st.slots[unit].mode, "r") == 0 ? 'R' : 'W';
-    linebuf[n++] = strcmp(st.slots[unit].mode, "r") == 0 ? 'O' : ' ';
+    add_to(base_name(st.slots[unit].uri), 14);
+    pad_to(15);
+    add(drive_readonly((uint8_t) unit) ? "RO" : "W ");
   } else {
-    const char *e = "(empty)";
-    while (*e)
-      linebuf[n++] = *e++;
+    add("(empty)");
   }
-  linebuf[n] = 0;
-  return linebuf;
+  return line_end();
 }
 
 static void drives_init(void)
@@ -198,7 +236,7 @@ static uint8_t driver_wanted;
 
 static int mount_drive(uint8_t unit, const char *uri, uint8_t readonly)
 {
-  config_nio_mapping_t m;
+  static config_nio_mapping_t m;
 
   if (boot_drive_guard(unit))
     return 0;
@@ -247,7 +285,7 @@ static void eject_drive(uint8_t unit)
  * fails, clear the saved state so it matches the device. Returns 1 when `uri` is mounted. */
 static int remount_drive(uint8_t unit, const char *uri, uint8_t readonly)
 {
-  uint8_t old_ro = strcmp(st.slots[unit].mode, "r") == 0;
+  uint8_t old_ro = drive_readonly(unit);
 
   fnsvc_disk_unmount(unit);
   if (mount_drive(unit, uri, readonly))
@@ -271,7 +309,7 @@ static void toggle_readonly(uint8_t unit)
     message("Drive is empty");
     return;
   }
-  ro = strcmp(st.slots[unit].mode, "r") != 0;
+  ro = !drive_readonly(unit);
   strcpy(name_buf, st.slots[unit].uri);      /* static buffer: keep the 129-byte copy off the small stack */
   if (remount_drive(unit, name_buf, ro))
     message(ro ? "Now read-only" : "Now read-write");
@@ -281,8 +319,8 @@ static void toggle_readonly(uint8_t unit)
 
 static void collect(uint8_t is_dir, const char *name, uint32_t size, uint32_t mtime, void *ctx)
 {
-  config_nio_entry_t *e;
-  uint16_t n;
+  static config_nio_entry_t *e;
+  static uint16_t n;
 
   (void) ctx;
   if (st.entry_count >= CONFIG_NIO_MAX_ENTRIES) {
@@ -294,8 +332,10 @@ static void collect(uint8_t is_dir, const char *name, uint32_t size, uint32_t mt
   e->size = size;
   e->mtime = mtime;
   n = (uint16_t) strlen(name);
-  if (n > CONFIG_NIO_NAME_MAX)
+  if (n > CONFIG_NIO_NAME_MAX) {          /* a cut name must not be mounted or copied: it names another file */
     n = CONFIG_NIO_NAME_MAX;
+    e->is_dir |= CONFIG_NIO_ENTRY_FLAG_NAME_TRUNCATED;
+  }
   memcpy(e->name, name, n);
   e->name[n] = 0;
 }
@@ -303,18 +343,12 @@ static void collect(uint8_t is_dir, const char *name, uint32_t size, uint32_t mt
 /* "Browse failed: error E status S" (fnsvc_last_error / fnsvc_last_status), as MS-DOS reports it. */
 static void browse_failed(void)
 {
-  uint8_t n = 0;
-  const char *t = "Browse failed: error ";
-
-  while (*t)
-    linebuf[n++] = *t++;
-  put_uint(linebuf, fnsvc_last_error(), &n);
-  t = " status ";
-  while (*t)
-    linebuf[n++] = *t++;
-  put_uint(linebuf, fnsvc_last_status(), &n);
-  linebuf[n] = 0;
-  message(linebuf);
+  line_start();
+  add("Browse failed: error ");
+  add_uint(fnsvc_last_error());
+  add(" status ");
+  add_uint(fnsvc_last_status());
+  message(line_end());
 }
 
 static int folder_uri(void)
@@ -332,29 +366,21 @@ static int folder_uri(void)
 
 static const char *file_item(uint16_t idx, void *ctx)
 {
-  const config_nio_entry_t *e;
-  uint8_t n = 0, len, pad;
+  static const config_nio_entry_t *e;
 
   (void) ctx;
-  if (idx < page_base || idx >= page_base + st.entry_count) {
-    linebuf[0] = 0;
-    return linebuf;
+  line_start();
+  if (idx >= page_base && idx < page_base + st.entry_count) {
+    e = &st.entries[idx - page_base];
+    add_to(e->name, 40);
+    if (e->is_dir & CONFIG_NIO_ENTRY_FLAG_DIR) {
+      addc('/');
+    } else {
+      pad_to(44);
+      add_size(e->size);
+    }
   }
-  e = &st.entries[idx - page_base];
-  len = (uint8_t) strlen(e->name);
-  if (len > 40)
-    len = 40;
-  memcpy(linebuf, e->name, len);
-  n = len;
-  if (e->is_dir & CONFIG_NIO_ENTRY_FLAG_DIR)
-    linebuf[n++] = '/';
-  pad = (e->is_dir & CONFIG_NIO_ENTRY_FLAG_DIR) ? 0 : 1;
-  while (n < 44)
-    linebuf[n++] = ' ';
-  if (pad)
-    put_size(linebuf, e->size, &n);
-  linebuf[n] = 0;
-  return linebuf;
+  return line_end();
 }
 
 static void files_init(void)
@@ -373,9 +399,10 @@ static void files_init(void)
 /* Load the page that holds absolute index `at` (a multiple of PAGE). Returns 0 on failure, with a message. */
 static int load_page(uint16_t at, uint8_t refresh)
 {
-  uint16_t delivered;
-  uint32_t total = 0;
+  static uint16_t delivered;
+  static uint32_t total;
 
+  total = 0;
   if (!folder_uri())
     return 0;
   st.entry_count = 0;
@@ -429,8 +456,9 @@ static void open_folder(uint8_t refresh)
 
 static void path_up(void)
 {
-  uint16_t len = (uint16_t) strlen(st.browse_path);
+  static uint16_t len;
 
+  len = (uint16_t) strlen(st.browse_path);
   while (len > 0 && st.browse_path[len - 1] == '/')
     st.browse_path[--len] = 0;
   while (len > 0 && st.browse_path[len - 1] != '/')
@@ -439,9 +467,10 @@ static void path_up(void)
 
 static void enter_folder(const char *name)
 {
-  uint16_t len = (uint16_t) strlen(st.browse_path);
-  uint16_t nlen = (uint16_t) strlen(name);
+  static uint16_t len, nlen;
 
+  len = (uint16_t) strlen(st.browse_path);
+  nlen = (uint16_t) strlen(name);
   if ((uint16_t) (len + nlen + 2) > CONFIG_NIO_PATH_MAX) {
     message("Path is too long");
     return;
@@ -462,26 +491,36 @@ static void pane_marks(void)
   con_put(ROW_PATH, DRIVES_COL - 1, drives.inactive ? " " : ">");
 }
 
+/* The line under the counter: how to copy, or the file waiting to be pasted. */
+static void draw_copy_mark(void)
+{
+  con_fill(ROW_COPY, 0, CON_COLS, ' ');
+  if (!copy_src[0]) {
+    con_put(ROW_COPY, 1, "C copy a file  P paste it here");
+    return;
+  }
+  line_start();
+  add("P pastes ");
+  add_to(base_name(copy_src), 56);
+  add(" here  (X forgets it)");
+  con_put(ROW_COPY, 1, line_end());
+}
+
 static void draw_browse(void)
 {
-  uint8_t n;
+  static uint8_t n;
 
   pane_marks();
 
   con_fill(ROW_PATH, 0, CON_COLS, ' ');
-  n = 0;
+  line_start();
   if (st.host_count) {
-    const char *h = st.hosts[cur_host];
-    while (*h && n < FILES_W - 2)
-      linebuf[n++] = *h++;
-    h = st.browse_path;
-    if (n && linebuf[n - 1] != '/' && *h)
-      linebuf[n++] = '/';
-    while (*h && n < FILES_W)
-      linebuf[n++] = *h++;
+    add_to(st.hosts[cur_host], FILES_W - 2);
+    if (lp != linebuf && lp[-1] != '/' && st.browse_path[0])
+      addc('/');
+    add_to(st.browse_path, FILES_W);
   }
-  linebuf[n] = 0;
-  con_put(ROW_PATH, 1, linebuf);
+  con_put(ROW_PATH, 1, line_end());
   con_put(ROW_PATH, DRIVES_COL, "DRIVES");
   for (n = ROW_PATH; n < ROW_INFO; n++)
     con_fill(n, 60, 1, GFX_VLINE);
@@ -495,33 +534,31 @@ static void draw_browse(void)
   con_fill(ROW_INFO, 0, CON_COLS, GFX_RULE_MID);
   con_fill(ROW_INFO, 60, 1, GFX_TEE_UP);
   draw_counter();
+  draw_copy_mark();
 }
 
 static void draw_counter(void)
 {
-  uint8_t n = 0;
-
+  line_start();
   if (listed && folder_total) {
-    put_uint(linebuf, (uint32_t) (uint16_t) (files.sel + 1), &n); /* 16-bit add; see "z88dk pitfalls" in docs/trs80-config.md */
-    linebuf[n++] = '/';
-    put_uint(linebuf, folder_total, &n);
+    add_uint((uint32_t) (uint16_t) (files.sel + 1)); /* 16-bit add; see "z88dk pitfalls" in docs/trs80-config.md */
+    addc('/');
+    add_uint(folder_total);
     if (folder_over)                       /* only the first 65535 entries are listed */
-      linebuf[n++] = '+';
+      addc('+');
   }
-  linebuf[n] = 0;
   con_fill(ROW_INFO + 1, 0, CON_COLS, ' ');
-  con_put(ROW_INFO + 1, 1, linebuf);
+  con_put(ROW_INFO + 1, 1, line_end());
   con_put(ROW_INFO + 1, DRIVES_COL, pane == PANE_DRIVES ? "[drives]" : " drives ");
   con_put(ROW_INFO + 1, 40, pane == PANE_FILES ? "[files]" : " files ");
 }
 
 static void files_move(int key)
 {
-  uint16_t old_sel = files.sel;
-  int r = list_key(&files, key);
-  uint16_t want;
+  static uint16_t old_sel, want;
 
-  if (r != LIST_MOVED)
+  old_sel = files.sel;
+  if (list_key(&files, key) != LIST_MOVED)
     return;
   want = (uint16_t) ((files.sel / PAGE) * PAGE);
   if (want != page_base && paged) {
@@ -542,39 +579,149 @@ static void files_move(int key)
 
 static void drive_row_changed(void);
 
-static void files_enter(void)
+/* The selected entry, or 0 when there is none or (with a message) its name did not fit. */
+static const config_nio_entry_t *selected_entry(void)
 {
-  const config_nio_entry_t *e;
+  static const config_nio_entry_t *e;
 
   if (!listed || files.sel < page_base || files.sel >= page_base + st.entry_count)
-    return;
+    return 0;
   e = &st.entries[files.sel - page_base];
   if (e->is_dir & CONFIG_NIO_ENTRY_FLAG_NAME_TRUNCATED) {
     message("Name too long for this client");
-    return;
+    return 0;
   }
+  return e;
+}
+
+/* Puts the URI of `name` in the current folder into name_buf; 0 (with a message) when it is too long. */
+static int entry_uri(const char *name)
+{
+  if (config_nio_compose_uri(st.hosts[cur_host], st.browse_path, name, name_buf, NAME_BUF_LEN))
+    return 1;
+  message("URI is too long");
+  return 0;
+}
+
+static void files_enter(void)
+{
+  static const config_nio_entry_t *e;
+
+  e = selected_entry();
+  if (!e)
+    return;
   if (e->is_dir & CONFIG_NIO_ENTRY_FLAG_DIR) {
     enter_folder(e->name);
     open_folder(0);
     redraw = 1;
     return;
   }
-  if (!config_nio_compose_uri(st.hosts[cur_host], st.browse_path, e->name, name_buf, NAME_BUF_LEN)) {
-    message("URI is too long");
+  if (!entry_uri(e->name))
     return;
-  }
   if (mount_drive((uint8_t) drives.sel, name_buf, 0)) {
-    strcpy(linebuf, "Mounted ");
-    strncpy(&linebuf[8], e->name, 24);      /* not terminated if the name is 24+ characters */
-    linebuf[32] = 0;
-    strcat(linebuf, " on :");
-    linebuf[strlen(linebuf) + 1] = 0;
-    linebuf[strlen(linebuf)] = (char) ('0' + drives.sel);
+    line_start();
+    add("Mounted ");
+    add_to(e->name, 32);
+    add(" on :");
+    addc((char) ('0' + drives.sel));
     if (driver_wanted & (1 << drives.sel))     /* :0 has the driver from boot */
-      strcat(linebuf, "  (FUJIDRV runs when you quit)");
-    message(linebuf);
+      add("  (FUJIDRV runs when you quit)");
+    message(line_end());
   }
   drive_row_changed();
+}
+
+/* ---------------------------------------------------------------- copy */
+
+static void mark_copy(void)
+{
+  static const config_nio_entry_t *e;
+
+  e = selected_entry();
+  if (!e)
+    return;
+  if (e->is_dir & CONFIG_NIO_ENTRY_FLAG_DIR) {
+    message("Folders cannot be copied");
+    return;
+  }
+  if (!entry_uri(e->name))
+    return;
+  strcpy(copy_src, name_buf);
+  draw_copy_mark();
+  message("Go to the destination folder and press P");
+}
+
+/* Called after each step of a copy (about half a second apart); nonzero cancels it. */
+static int copy_progress(uint32_t copied, uint32_t total, void *ctx)
+{
+  (void) ctx;
+  line_start();
+  add("Copying ");
+  add_size(copied);
+  if (total) {
+    add(" of ");
+    add_size(total);
+  }
+  add("  (hold BREAK to cancel)");  /* interrupts are off during a step: a short tap can fall inside one */
+  message(line_end());
+  return con_break();
+}
+
+/* Copy the marked file into the folder on screen. The mark stays unless the copy succeeds. */
+static void paste_copy(void)
+{
+  static uint8_t result, overwrite;
+  static uint16_t len;
+  static int key;
+
+  if (!copy_src[0]) {
+    message("Nothing to paste: press C on a file first");
+    return;
+  }
+  if (!listed) {
+    message("No folder to paste into");
+    return;
+  }
+  if (!folder_uri())
+    return;
+  len = (uint16_t) strlen(uri_buf);
+  if (uri_buf[len - 1] != '/') {          /* the trailing '/' makes the destination a folder */
+    uri_buf[len++] = '/';
+    uri_buf[len] = 0;
+  }
+  if (len > CONFIG_NIO_URI_MAX) {
+    message("Path is too long");
+    return;
+  }
+  overwrite = 0;
+  for (;;) {
+    message("Copying...  (hold BREAK to cancel)");
+    con_break();                           /* forget a BREAK pressed before the copy */
+    result = config_nio_copy_file(copy_src, uri_buf, overwrite, copy_progress, 0);
+    if (result != CONFIG_NIO_COPY_EXISTS)
+      break;
+    message("The file exists here. Replace it? (Y/N)");
+    key = con_getkey();
+    if (key != 'y' && key != 'Y') {
+      message("Not copied");
+      return;
+    }
+    overwrite = 1;
+  }
+  if (result == CONFIG_NIO_COPY_OK) {
+    copy_src[0] = 0;
+    message("File copied");
+    open_folder(1);                        /* a failure to reload replaces the message */
+    redraw = 1;
+  } else if (result == CONFIG_NIO_COPY_CANCELLED) {
+    message("Copy cancelled");
+  } else if (result == CONFIG_NIO_COPY_REFUSED) {
+    message("Cannot copy a file onto itself");
+  } else if (result == CONFIG_NIO_COPY_UNSUPPORTED) {
+    message("Update FujiNet firmware to copy");
+  } else {
+    message("Copy failed");
+  }
 }
 
 /* Redraw only the selected drive's row (after an eject, read-only toggle or mount), not the whole screen. */
@@ -600,14 +747,18 @@ static void browse_key(int key)
     pane_switch(pane == PANE_FILES ? PANE_DRIVES : PANE_FILES);
     return;
   }
+  if (key == 'p') {
+    paste_copy();
+    return;
+  }
   if (pane == PANE_DRIVES) {
     list_key_draw(&drives, key);
     if (key == KEY_ENTER || key == KEY_BKSP) {      /* Left arrow also goes back to the files pane */
       pane_switch(PANE_FILES);
-    } else if (key == 'x' || key == 'X') {
+    } else if (key == 'x') {
       eject_drive((uint8_t) drives.sel);
       drive_row_changed();
-    } else if (key == 'r' || key == 'R') {
+    } else if (key == 'r') {
       toggle_readonly((uint8_t) drives.sel);
       drive_row_changed();
     }
@@ -615,13 +766,19 @@ static void browse_key(int key)
   }
   if (key == KEY_ENTER)
     files_enter();
-  else if (key == KEY_BKSP) {            /* Left arrow: up one folder */
+  else if (key == 'c')
+    mark_copy();
+  else if (key == 'x' && copy_src[0]) {
+    copy_src[0] = 0;
+    draw_copy_mark();
+    message("Copy forgotten");
+  } else if (key == KEY_BKSP) {          /* Left arrow: up one folder */
     if (st.browse_path[0]) {
       path_up();
       open_folder(0);
       redraw = 1;
     }
-  } else if (key == 'r' || key == 'R') {
+  } else if (key == 'r') {
     open_folder(1);
     redraw = 1;
   } else
@@ -634,20 +791,18 @@ static void browse_key(int key)
  * drive_item() returns linebuf; con_put() copies it out before linebuf is reused for the URI. */
 static void draw_slot(uint8_t u)
 {
-  uint8_t n;
+  static uint8_t row;
 
-  con_fill(ROW_LIST + u * 2, 0, CON_COLS, ' ');
-  con_put(ROW_LIST + u * 2, 0, u == drives.sel ? ">" : " ");
-  con_put(ROW_LIST + u * 2, 2, drive_item(u, 0));
-  con_fill(ROW_LIST + u * 2 + 1, 0, CON_COLS, ' ');
+  row = (uint8_t) (ROW_LIST + u * 2);
+  con_fill(row, 0, CON_COLS, ' ');
+  con_put(row, 0, u == drives.sel ? ">" : " ");
+  con_put(row, 2, drive_item(u, 0));
+  row++;
+  con_fill(row, 0, CON_COLS, ' ');
   if (drive_mounted(u)) {
-    n = 0;
-    while (st.slots[u].uri[n] && n < 70) {
-      linebuf[n] = st.slots[u].uri[n];
-      n++;
-    }
-    linebuf[n] = 0;
-    con_put(ROW_LIST + u * 2 + 1, 6, linebuf);
+    line_start();
+    add_to(st.slots[u].uri, 70);
+    con_put(row, 6, line_end());
   }
 }
 
@@ -661,17 +816,18 @@ static void draw_slots(void)
 
 static void slots_key(int key)
 {
-  uint8_t old = (uint8_t) drives.sel;
+  static uint8_t old;
 
+  old = (uint8_t) drives.sel;
   if (key == KEY_UP && drives.sel > 0)
     drives.sel--;
   else if (key == KEY_DOWN && drives.sel + 1 < FNCTL_MAX_UNITS)
     drives.sel++;
-  else if (key == 'x' || key == 'X')
+  else if (key == 'x')
     eject_drive(old);
-  else if (key == 'r' || key == 'R')
+  else if (key == 'r')
     toggle_readonly(old);
-  else if (key == 'e' || key == 'E' || key == KEY_ENTER) {
+  else if (key == 'e' || key == KEY_ENTER) {
     name_buf[0] = 0;
     if (boot_drive_guard(old))
       return;
@@ -680,7 +836,7 @@ static void slots_key(int key)
     message("Image URI (ENTER mounts, BREAK cancels):");
     if (field_edit(name_buf, CONFIG_NIO_URI_MAX, ROW_MSG, 1, 76) && name_buf[0]) {
       /* keep an existing read-only setting; an empty drive mounts read-write */
-      uint8_t ro = drive_mounted(old) && strcmp(st.slots[old].mode, "r") == 0;
+      uint8_t ro = drive_mounted(old) && drive_readonly(old);
 
       if (remount_drive(old, name_buf, ro))
         message("Mounted");
@@ -697,9 +853,9 @@ static void slots_key(int key)
 static const char *host_item(uint16_t i, void *ctx)
 {
   (void) ctx;
-  strncpy(linebuf, st.hosts[i], 72);
-  linebuf[72] = 0;
-  return linebuf;
+  line_start();
+  add_to(st.hosts[i], 72);
+  return line_end();
 }
 
 static void hosts_init(void)
@@ -753,16 +909,16 @@ static void hosts_key(int key)
 {
   uint8_t i;
 
-  if (key == 'a' || key == 'A') {
+  if (key == 'a') {
     if (st.host_count >= CONFIG_NIO_MAX_HOSTS)
       message("The host list is full");
     else
       host_edit(st.host_count, 1);
     hosts_changed();
-  } else if ((key == 'e' || key == 'E') && st.host_count) {
+  } else if (key == 'e' && st.host_count) {
     host_edit((uint8_t) hostlist.sel, 0);
     hosts_changed();
-  } else if ((key == 'd' || key == 'D') && st.host_count) {
+  } else if (key == 'd' && st.host_count) {
     for (i = (uint8_t) hostlist.sel; (uint8_t) (i + 1) < st.host_count; i++)
       config_nio_host_set(&st, i, st.hosts[i + 1]);
     config_nio_host_clear(&st, (uint8_t) (st.host_count - 1));
@@ -792,17 +948,12 @@ static void draw_hosts(void)
 
 static const char *net_item(uint16_t i, void *ctx)
 {
-  uint8_t n = 0;
-  const char *p = nets[i].ssid;
-
   (void) ctx;
-  while (*p && n < 34)
-    linebuf[n++] = *p++;
-  while (n < 36)
-    linebuf[n++] = ' ';
-  linebuf[n++] = nets[i].auth ? '*' : ' ';
-  linebuf[n] = 0;
-  return linebuf;
+  line_start();
+  add_to(nets[i].ssid, 34);
+  pad_to(36);
+  addc(nets[i].auth ? '*' : ' ');
+  return line_end();
 }
 
 static void setup_init(void)
@@ -912,10 +1063,10 @@ static void prefs_saved(void)
 
 static void setup_key(int key)
 {
-  if (key == 'n' || key == 'N') {
+  if (key == 'n') {
     scan_networks();
     draw_nets();
-  } else if (key == 'j' || key == 'J') {
+  } else if (key == 'j') {
     message("Network name (ENTER continues, BREAK cancels):");
     clear_edit_row();
     name_buf[0] = 0;
@@ -928,10 +1079,10 @@ static void setup_key(int key)
     strcpy(name_buf, nets[netlist.sel].ssid);
     ask_password_and_join(name_buf);
     setup_changed();
-  } else if (key == 'd' || key == 'D') {
+  } else if (key == 'd') {
     st.prefs.date_format = st.prefs.date_format == CONFIG_NIO_PREF_DATE_YMD ? CONFIG_NIO_PREF_DATE_YDM : CONFIG_NIO_PREF_DATE_YMD;
     prefs_saved();
-  } else if (key == 'z' || key == 'Z') {
+  } else if (key == 'z') {
     st.prefs.size_format = st.prefs.size_format == CONFIG_NIO_PREF_SIZE_FULL ? CONFIG_NIO_PREF_SIZE_COMPACT : CONFIG_NIO_PREF_SIZE_FULL;
     prefs_saved();
   } else
@@ -993,13 +1144,13 @@ static int tab_key(int key)
     tab--;
   else if (key == KEY_SRIGHT && tab + 1 < TAB_COUNT)
     tab++;
-  else if (key == 'h' || key == 'H')
+  else if (key == 'h')
     tab = TAB_HOSTS;
-  else if (key == 'b' || key == 'B')
+  else if (key == 'b')
     tab = TAB_BROWSE;
-  else if (key == 's' || key == 'S')
+  else if (key == 's')
     tab = TAB_SLOTS;
-  else if (key == 'w' || key == 'W')
+  else if (key == 'w')
     tab = TAB_SETUP;
   else
     return 0;
@@ -1057,7 +1208,9 @@ int config_ui_run(void)
     if (msg_up)
       message("");
     old_tab = tab;
-    if (key == 'q' || key == 'Q' || (key == KEY_BREAK)) {
+    if (key >= 'A' && key <= 'Z')           /* commands work in either case */
+      key += 'a' - 'A';
+    if (key == 'q' || key == KEY_BREAK) {
       quit = 1;
     } else if (tab_key(key)) {
       redraw = tab != old_tab;
@@ -1075,22 +1228,19 @@ int config_ui_run(void)
   }
   con_clear();
   {
-    static char cmd[32];
-    uint8_t d, n = 0;
+    static uint8_t d;
 
-    strcpy(cmd, "FUJIDRV");
-    n = 7;
+    line_start();
+    add("FUJIDRV");
     for (d = 1; d < FNCTL_MAX_UNITS; d++) {
       if ((driver_wanted & (1 << d)) && drive_mounted(d)) {
-        cmd[n++] = ' ';
-        cmd[n++] = ':';
-        cmd[n++] = (char) ('0' + d);
+        add(" :");
+        addc((char) ('0' + d));
       }
     }
-    if (n > 7) {
-      cmd[n++] = '\r';
-      cmd[n] = 0;
-      dos_exec(cmd);                       /* installs the drivers, then LS-DOS Ready; does not return */
+    if (lp != linebuf + 7) {
+      addc('\r');
+      dos_exec(line_end());                /* installs the drivers, then LS-DOS Ready; does not return */
     }
   }
   return 0;
