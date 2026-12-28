@@ -142,7 +142,11 @@ does not use `fnsvc`, `fnctl` or conio.
   initial value. In the standard build the latter includes the
   page cache; in the banked build it holds one cache-record staging buffer instead.
 * The standard layout in `makefiles/cc65-atari-nio.cfg` loads at `$0C00` up to
-  `$BC00`. The banked layout splits resident code around the bank window.
+  `$BC00`. The banked layout splits resident code around the bank window. The
+  loaded part (not the BSS) must also end below the boot bitmap at `$A000`.
+* cc65's extra inlining (`-Oi`) is left off, and `makefiles/build.mk` compiles the
+  library's Wi-Fi, adapter, firmware-info, app-store, slot and disk-mount calls itself
+  the same way; together that is about 3 KB less code than with it.
 * The first load chunk (`atari_basicoff.s`) switches the BASIC ROM off with
   PORTB and moves `MEMTOP` to `$BC00`, so the program may load into the RAM
   under BASIC and cc65's C stack (set from `MEMTOP`) lands at the top of RAM.

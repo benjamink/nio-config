@@ -131,25 +131,39 @@ endif
 CONFIG_NIO_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(CONFIG_NIO_SRCS))
 CONFIG_NIO_ASM_OBJS := $(patsubst %.s,$(OBJ_DIR)/%.o,$(CONFIG_NIO_ASM_SRCS))
 
-# The banked build keeps shared UI/core code above the bank window.  Wi-Fi
-# routines belong with Setup and are compiled separately so the shared library
-# archive and all other targets stay untouched.
+# The banked build keeps shared UI/core code above the bank window.
 ifeq ($(TARGET)-$(ATARI_BANKED),atari-1)
 ATARI_LINK_CONFIG := makefiles/atari-banked/layout.cfg
 ASMFLAGS += -D ATARI_BANKED=1
 CFLAGS += -DCONFIG_NIO_BANKED
 ATARI_HIGH_OBJS := $(OBJ_DIR)/src/platform/compact/compact_app.o $(OBJ_DIR)/src/platform/compact/compact_core.o $(OBJ_DIR)/src/platform/atari/atari_input.o
 $(ATARI_HIGH_OBJS): CFLAGS += --code-name RESIDENT_HIGH
-ATARI_WIFI_OBJ := $(OBJ_DIR)/atari-banked/fn_wifi.o
-CONFIG_NIO_OBJS += $(ATARI_WIFI_OBJ)
 CONFIG_NIO_ASM_OBJS += $(OBJ_DIR)/atari-banked/bank_switch.o
 
 $(OBJ_DIR)/atari-banked/bank_switch.o: src/atari-banked/bank_switch.s
 	@mkdir -p $(dir $@)
 	ca65 -t atari -o $@ $<
-$(ATARI_WIFI_OBJ): $(FUJINET_NIO_LIB)/src/common/fn_wifi.c
+endif
+
+# Some library calls are compiled here for the compact launcher, without cc65's inlining
+# (the archive's -Osir), which makes them smaller. Those only one tab uses land in that tab's
+# segment, which is what puts them in its bank in the banked build.
+ifneq ($(filter $(TARGET),atari c64),)
+COMPACT_SETUP_OBJS := $(addprefix $(OBJ_DIR)/nio-lib/,fn_wifi.o fn_wifi_adapter.o fn_fuji_info.o)
+COMPACT_BROWSE_OBJS := $(addprefix $(OBJ_DIR)/nio-lib/,fn_file_common.o)
+# Used from more than one place, so they stay in memory that no bank switch hides.
+COMPACT_SHARED_OBJS := $(addprefix $(OBJ_DIR)/nio-lib/,fn_appstore_common.o fn_appstore_read.o \
+	fn_appstore_write.o fn_appstore_delete.o fn_slot_catalog_common.o fn_slot_catalog_get.o \
+	fn_slot_catalog_put.o fn_disk_common.o fn_disk_mount.o)
+COMPACT_LIB_OBJS := $(COMPACT_BROWSE_OBJS) $(COMPACT_SETUP_OBJS) $(COMPACT_SHARED_OBJS)
+CONFIG_NIO_OBJS += $(COMPACT_LIB_OBJS)
+COMPACT_LIB_SEGMENT = CODE
+$(COMPACT_BROWSE_OBJS): COMPACT_LIB_SEGMENT = TAB_BROWSE
+$(COMPACT_SETUP_OBJS): COMPACT_LIB_SEGMENT = TAB_SETUP
+
+$(COMPACT_LIB_OBJS): $(OBJ_DIR)/nio-lib/%.o: $(FUJINET_NIO_LIB)/src/common/%.c
 	@mkdir -p $(dir $@)
-	$(CC) -t atari -c --create-dep $(@:.o=.d) -Osir -O --code-name TAB_SETUP --include-dir $(NIO_INCLUDE_DIR) -o $@ $<
+	$(CC) -t $(TOOLCHAIN_TARGET) -c --create-dep $(@:.o=.d) -O --code-name $(COMPACT_LIB_SEGMENT) --include-dir $(NIO_INCLUDE_DIR) -o $@ $<
 endif
 
 DEPENDS := $(SUPPORT_OBJS:.o=.d) $(CONFIG_NIO_OBJS:.o=.d)
