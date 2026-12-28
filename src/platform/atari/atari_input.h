@@ -24,5 +24,7 @@ void input_settle(void);
 void input_set_idle(void (*fn)(void), uint16_t delay, uint8_t step);
 /* Block for a key press: keyboard, joystick, or console switch. */
 uint8_t input_key(void);
+/* Without waiting: 1 if ESC has been typed.  Other typed keys are discarded. */
+uint8_t input_cancelled(void);
 
 #endif

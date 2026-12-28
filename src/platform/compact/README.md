@@ -27,7 +27,7 @@ The build puts that folder on the include path (`makefiles/compiler-cc65.mk`), a
 - `scr_init`, `scr_coldstart`, `scr_theme`, `scr_text`, `scr_text_inv`, `scr_fill`,
   `scr_putc`, `scr_uint`, `scr_dec16`, `scr_scrollbar`, `help_rows`.
 - The colour schemes `T_*` and the glyphs `G_*`. Text is ASCII; the screen code converts.
-- The text that names the machine's keys: `UI_HINT_*`, `UI_INFO_DRIVES`, `UI_HELP_*`.
+- The text that names the machine's keys: `UI_HINT_*`, `UI_INFO_DRIVES`, `UI_HELP_*`, `UI_COPYING`.
 - Display hooks for machines whose display needs help: `scr_present`, `scr_sio_hook`,
   `scr_reading`, `scr_reading_on`, `scr_flat_on`, `scr_flat_off`. A machine that needs none
   defines them as nothing.
@@ -35,6 +35,7 @@ The build puts that folder on the include path (`makefiles/compiler-cc65.mk`), a
 **Keyboard** (`<machine>_input.h`)
 
 - `input_key`, `input_settle`, `input_set_idle`.
+- `input_cancelled`: without waiting, whether the cancel key has been typed (stops a copy).
 - The key codes `K_UP`, `K_DOWN`, `K_LEFT`, `K_RIGHT`, `K_ESC`, `K_TAB`, `K_BS`, `K_RET`,
   `K_HELP` and `K_BOOT`. `K_BOOT` is "mount the drives and restart", whatever key does it.
 

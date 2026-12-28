@@ -11,12 +11,20 @@
 
 #include <string.h>
 
+/* compact_core.c's FileService handle on the shared transport buffer (iobuf), for
+ * the calls this file makes itself.  Declared here so compact_core.h needs only
+ * stdint.h (tests/atari/compose_test.c includes it on its own). */
+extern fn_file_io_t core_file_io;
+
 /* Shared buffers and who may use them (nothing here is held across a key
  * wait except where noted):
  *   uri_buf  (CORE_URI_MAX+1)  a composed URI: the listing request, the field
  *            on screen, the mount dialog (held while the dialog waits for a
  *            key) and the text of a host being edited.  The idle animation is
- *            off during dialogs and edits, so it never competes.
+ *            off during dialogs and edits, so it never competes.  A paste holds
+ *            its destination folder here while it runs.
+ *   copy_src (CORE_URI_MAX+1)  the file marked with C, until it is pasted or
+ *            forgotten; empty when there is none.
  *   marq     the full name being animated; only idle_tick() touches it.
  *   entries  (core_scratch)  the directory page, borrowed for host text, a
  *            name being opened, and the Wi-Fi scan and SSID/password; each
@@ -71,6 +79,7 @@ uint8_t dbg_move;               /* jiffies the last cursor-move update took */
 #endif
 static uint8_t wifi_watch;     /* retry link status after a slow restoration */
 static uint8_t status_error;
+static char copy_src[CORE_URI_MAX + 1];
 static uint8_t cursor_only;     /* the key only moved the cursor within the page */
 static uint8_t list_gen;        /* bumped when the directory page is reloaded */
 
@@ -690,7 +699,10 @@ static void draw_browse(void)
 
   if (browse_valid && list_stale) /* rebuild before drawing any of the new frame */
     (void) browse_goto(bpage, brow, 0);
-  draw_frame(UI_HINT_BROWSE);
+  draw_frame(copy_src[0] ? UI_HINT_COPY : UI_HINT_BROWSE);
+  if (copy_src[0])                /* the hint ends with the name being copied */
+    scr_text(ROW_HINT, sizeof(UI_HINT_COPY), base_name(copy_src),
+             SCR_COLS - 1 - sizeof(UI_HINT_COPY));
   if (!browse_valid) {
     for (r = 0; r < LIST_ROWS; r++)
       scr_fill((uint8_t) (LIST_ROW + r), 0, SCR_COLS, ' ');
@@ -1050,6 +1062,99 @@ static void open_file(const char *name)
 }
 #pragma code-name(pop)
 
+/* ---- Copying a file ------------------------------------------------------------------------ */
+
+/* Have the device read the folder again, staying on the page; if it cannot, the
+ * page on screen stays as it was. */
+#pragma code-name(push, "TAB_BROWSE")
+static void browse_refresh(void)
+{
+  uint8_t count;
+  uint32_t total;
+
+  count = entry_count;
+  total = dir_total;
+  core_dir_reset();
+  if (!browse_goto(bpage, brow, 1)) {
+    entry_count = count;
+    dir_total = total;
+  }
+}
+
+static void copy_mark(const char *name)
+{
+  if (!core_compose(copy_src, sizeof(copy_src), host_ptr[browse_host], path, name)) {
+    copy_src[0] = 0;
+    say("URI is longer than 196 characters", 1);
+    return;
+  }
+  say("Marked: P pastes into a folder", 0);
+}
+
+/* Copy the marked file into the folder being browsed.  The FujiNet does the
+ * copying a step at a time; the request is repeated until it is done. */
+static void copy_paste(void)
+{
+  fn_file_copy_t step;
+  uint32_t offset;
+  uint8_t flags;
+  uint8_t res;
+
+  if (!copy_src[0]) {
+    say("Press C on a file first", 1);
+    return;
+  }
+  /* a trailing slash: a folder, so the file keeps its name */
+  if (!core_compose(uri_buf, sizeof(uri_buf), host_ptr[browse_host], path, "")) {
+    say("Path is too long", 1);
+    return;
+  }
+  flags = 0;
+  for (;;) {                    /* twice if the file exists and is to be replaced */
+    scr_theme(0, T_BODY);       /* the flat screen takes row 0's colours */
+    scr_theme(ROW_STATUS, T_STATUS);
+    scr_text(ROW_STATUS, 1, UI_COPYING, 38);
+    scr_present();
+    scr_flat_on();
+    offset = 0;
+    for (;;) {
+      res = fn_file_copy(&core_file_io, copy_src, uri_buf, offset, 0, flags, &step);
+      if (res != FN_OK || (step.flags & (FN_FILE_COPY_DONE | FN_FILE_COPY_EXISTS)))
+        break;
+      offset = step.next_offset;
+      scr_uint(ROW_STATUS, 9, (unsigned) (offset >> 10), 5);
+      scr_uint(ROW_STATUS, 19, (unsigned) (step.total_bytes >> 10), 5);
+      scr_present();
+      if (input_cancelled()) {
+        (void) fn_file_copy(&core_file_io, copy_src, uri_buf, offset, 0,
+                            (uint8_t) (flags | FN_FILE_COPY_ABORT), &step);
+        scr_flat_off();
+        say("Copy cancelled", 0);
+        return;
+      }
+    }
+    scr_flat_off();
+    if (res != FN_OK || !(step.flags & FN_FILE_COPY_EXISTS))
+      break;
+    scr_theme(0, T_TITLE);
+    if (!confirm("Replace the existing file? Y/N")) {
+      say("Not copied", 0);
+      return;
+    }
+    flags = FN_FILE_COPY_OVERWRITE;
+  }
+  if (res != FN_OK) {
+    say(res == FN_ERR_UNSUPPORTED ? "Update FujiNet firmware to copy" :
+        res == FN_ERR_INVALID ? "Cannot copy a file onto itself" : "Copy failed", 1);
+    return;
+  }
+  copy_src[0] = 0;
+  browse_refresh();
+  if (!status_error)
+    say("File copied", 0);
+}
+#pragma code-name(pop)
+
 /* ---- Keys ---------------------------------------------------------------------------------- */
 
 extern uint8_t view_key;
@@ -1139,7 +1244,6 @@ static void key_browse(uint8_t k)
   uint8_t len;
   uint8_t nlen;
   uint8_t isdir;
-  uint32_t old_total;
   char *fullname;
 
   if (!browse_valid) {
@@ -1185,13 +1289,18 @@ static void key_browse(uint8_t k)
     }
     return;
   }
-  if (k == 'r') {                               /* have the device read the folder again */
-    len = entry_count;
-    old_total = dir_total;
-    core_dir_reset();
-    if (!browse_goto(bpage, brow, 1)) {
-      entry_count = len;
-      dir_total = old_total;
+  if (k == 'r') {
+    browse_refresh();
+    return;
+  }
+  if (k == 'p') {
+    copy_paste();
+    return;
+  }
+  if (k == K_ESC) {
+    if (copy_src[0]) {
+      copy_src[0] = 0;
+      say("Copy forgotten", 0);
     }
     return;
   }
@@ -1205,11 +1314,15 @@ static void key_browse(uint8_t k)
     }
     return;
   }
-  if (k != K_RET || brow >= entry_count)
+  if ((k != K_RET && k != 'c') || brow >= entry_count)
     return;
   e = &entries[brow];
   /* A page keeps only the start of a long name: ask for the whole one. */
   isdir = (uint8_t) (e->flags & CORE_ENTRY_DIR);
+  if (isdir && k == 'c') {
+    say("Folders cannot be copied", 1);
+    return;
+  }
   fullname = (char *) core_scratch();   /* the page buffer: rebuilt afterwards */
   if (e->flags & CORE_ENTRY_TRUNCATED) {
     if (marq_cached && marq_cached_gen == list_gen && marq_cached_row == brow) {
@@ -1238,6 +1351,8 @@ static void key_browse(uint8_t k)
     path[len + nlen] = '/';
     path[len + nlen + 1] = 0;
     browse_reset();
+  } else if (k == 'c') {
+    copy_mark(fullname);
   } else {
     open_file(fullname);
   }

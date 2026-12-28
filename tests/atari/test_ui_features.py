@@ -455,6 +455,68 @@ class LongUri(Session):
         self.assertTrue(rows[2].rstrip().endswith(self.NAME[-30:]), rows[2])
 
 
+class CopyFile(Session):
+    SPEC = {"from/" + LONG: 70000, "from/sub/x.atr": 100, "to/keep.atr": 100}
+
+    def mark(self, name):
+        self.s.select(name)
+        self.s.key("C")
+        self.s.wait_for("Marked", row=23, timeout=10)
+
+    def up_and_into(self, folder):
+        s = self.s
+        s.key("BACKSPACE")
+        end = time.monotonic() + 15
+        while s.screen()[2].strip() != "host:/" and time.monotonic() < end:
+            time.sleep(.3)
+        enter(s, folder)
+
+    def test_copy_to_another_folder_replace_and_forget(self):
+        s = self.s
+        browse_host(s, "host:/")
+        enter(s, "from")
+        s.select("sub")
+        s.key("C")
+        s.wait_for("Folders cannot be copied", row=23, timeout=10)
+
+        # a name longer than the page keeps is copied under its whole name
+        self.mark("a_very_long")
+        self.assertIn("P Paste", s.screen()[22])
+        s.key("P")                              # the folder it is already in
+        s.wait_for("onto itself", row=23, timeout=30)
+        self.assertIn("P Paste", s.screen()[22])
+
+        self.up_and_into("to")
+        s.key("P")
+        s.wait_for("File copied", row=23, timeout=60)
+        source = (s.cfg / "from" / LONG).read_bytes()
+        copy = s.cfg / "to" / LONG
+        self.assertEqual(copy.read_bytes(), source)
+        s.wait_for("a_very_long", timeout=10)   # the folder was read again
+        self.assertNotIn("P Paste", s.screen()[22])
+
+        # an existing file is only replaced on a yes; a no keeps the mark
+        self.up_and_into("from")
+        self.mark("a_very_long")
+        self.up_and_into("to")
+        copy.write_bytes(b"old")
+        s.key("P")
+        s.wait_for("Replace the existing file?", row=23, timeout=30)
+        s.key("N")
+        s.wait_for("Not copied", row=23, timeout=10)
+        self.assertEqual(copy.read_bytes(), b"old")
+        s.key("P")
+        s.wait_for("Replace the existing file?", row=23, timeout=30)
+        s.key("Y")
+        s.wait_for("File copied", row=23, timeout=60)
+        self.assertEqual(copy.read_bytes(), source)
+
+        self.mark("keep.atr")
+        s.key("ESC")
+        s.wait_for("Copy forgotten", row=23, timeout=10)
+        self.assertNotIn("P Paste", s.screen()[22])
+
+
 class Input(Session):
     SPEC = {"x/a.atr": 100}
 

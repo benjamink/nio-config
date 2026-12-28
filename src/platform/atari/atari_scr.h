@@ -11,11 +11,13 @@
 
 /* The app's on-screen text that names this machine's keys. */
 #define UI_HINT_HOSTS  "RET Browse A Add E Edit D Del OPT Boot"
-#define UI_HINT_BROWSE "RET Open </> BS Up F Filter H Help"
+#define UI_HINT_BROWSE "RET Open BS Up F Filter C Copy H Help"
+#define UI_HINT_COPY   "P Paste ESC Drop:"  /* the file's name follows */
+#define UI_COPYING     "Copying      K of      K  ESC stops"
 #define UI_HINT_DRIVES "RET Pick X Eject R Read-only OPT Boot"
 #define UI_HINT_SETUP  "RET Join Wi-Fi R Refresh OPT Boot"
 #define UI_INFO_DRIVES "OPTION boots with these drives mounted"
-#define UI_HELP_BROWSE "Browse|RET open; up/down move; </> page|SPACE/B page; BS up; R reload|F filter (* ?; blank clears)"
+#define UI_HELP_BROWSE "Browse|RET open; up/down move; </> page|SPACE/B page; BS up; R reload|F filter (* ?; blank clears)|C copy file; P paste; ESC forget"
 #define UI_HELP_GLOBAL "TAB/SELECT change tab|OPTION/START boot|Joystick moves; trigger RET|H or HELP opens this"
 
 /* Colour schemes, one per screen row. */
