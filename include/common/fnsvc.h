@@ -62,10 +62,6 @@ int fnsvc_list_directory_flags(const char *uri, fnsvc_list_cb cb, void *ctx);
 int fnsvc_list_pages(const char *uri, uint32_t first_entry, uint8_t refresh,
                      fnsvc_list_cb cb, void *ctx, uint32_t *total,
                      uint16_t *delivered);
-int fnsvc_resolve_path(const char *base_uri, const char *arg,
-                       char *resolved_uri, uint16_t resolved_cap,
-                       char *display_path, uint16_t display_cap,
-                       uint8_t *flags_out);
 /* Mount `uri` in active disk slot `slot`, with its image type detected by
  * NIO. sector_size_hint is the sector size this machine uses for headerless
  * raw media: NIO applies it only when the image's content does not identify
@@ -90,7 +86,6 @@ int fnsvc_disk_inspect(const char *uri, fnsvc_disk_inspection_t *out);
  * FN_DISK_ERR_NONE after success, the exact reason after a failure NIO
  * explained, otherwise FN_DISK_ERR_UNREPORTED. */
 uint8_t fnsvc_disk_last_error(void);
-int fnsvc_disk_restore_boot(uint8_t slot);
 uint8_t fnsvc_last_error(void);
 uint8_t fnsvc_last_status(void);
 uint8_t fnsvc_last_raw_error(void);

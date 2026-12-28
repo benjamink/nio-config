@@ -87,6 +87,7 @@ CONFIG_NIO_EXTRA_SRCS_amiga := \
 	$(SRC_DIR)/platform/portable/config_nio_store.c \
 	$(SRC_DIR)/platform/portable/config_nio_tables.c \
 	$(SRC_DIR)/platform/portable/fnsvc.c \
+	$(SRC_DIR)/platform/portable/fnsvc_disk_inspect.c \
 	$(SRC_DIR)/platform/linux/fnctl.c \
 	$(FUJINET_NIO_DRIVER)/amiga/common/fujinet_boot_config.c
 CONFIG_NIO_SRCS += $(CONFIG_NIO_EXTRA_SRCS_$(TARGET))
