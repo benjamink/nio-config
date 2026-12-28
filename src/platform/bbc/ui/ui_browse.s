@@ -1,6 +1,7 @@
 ; Browse-page navigation for the BBC UI.
 
 .export _assign_selected_file
+.export _compose_browse_uri
 .export _draw_browse
 .export _fetch_browse_page
 .export _fetch_next_browse_page
@@ -30,6 +31,9 @@
 .import _config_nio_refresh_slots
 .import _config_nio_store_buf
 .import _config_nio_write_slot
+.import _copy_mark
+.import _copy_paste
+.import _draw_copy_status
 .import _fnsvc_config_nio_list_directory_page
 .import _key_is_next_page
 .import _key_is_previous_page
@@ -52,6 +56,7 @@
 .import browse_template
 .import chosen_slot
 .import clear_row
+.import compose_leaf
 .import empty_string
 .import entry_tmp
 .import fetch_start
@@ -145,32 +150,9 @@ _assign_selected_file:
         and     #(ENTRY_FLAG_DIR | ENTRY_FLAG_NAME_TRUNCATED)
         jne     assign_done
 
-        lda     _browse_host
-        jsr     pusha
-        lda     #<_config_nio_store_buf
-        ldx     #>_config_nio_store_buf
-        jsr     pushax
-        lda     #BBC_EDIT_BUF_SIZE
-        ldx     #0
-        jsr     _config_nio_bbc_host_get
-        cmp     #0
-        jeq     assign_done
-
-        ; config_nio_compose_uri(host, path, leaf, out, cap)
-        lda     #<_config_nio_store_buf
-        ldx     #>_config_nio_store_buf
-        jsr     pushax
-        jsr     load_browse_path
-        jsr     pushax
         lda     #<(_config_nio_appstore_buf+ENTRY_NAME)
         ldx     #>(_config_nio_appstore_buf+ENTRY_NAME)
-        jsr     pushax
-        lda     #<_uri_buf
-        ldx     #>_uri_buf
-        jsr     pushax
-        lda     #BBC_URI_WORK_MAX
-        ldx     #0
-        jsr     _config_nio_compose_uri
+        jsr     _compose_browse_uri
         cmp     #0
         jeq     assign_done
 
@@ -204,15 +186,41 @@ _assign_selected_file:
 assign_done:
         rts
 
-load_browse_path:
-        jsr     load_state
-        clc
-        adc     #STATE_BROWSE_PATH
-        pha
-        txa
-        adc     #0
-        tax
-        pla
+; uint8_t compose_browse_uri(const char *leaf)
+;
+; Composes the browsed host and path plus leaf into uri_buf. Returns 0 when
+; there is no host or the URI does not fit. Uses the store buffer.
+_compose_browse_uri:
+        sta     compose_leaf
+        stx     compose_leaf+1
+
+        lda     _browse_host
+        jsr     pusha
+        lda     #<_config_nio_store_buf
+        ldx     #>_config_nio_store_buf
+        jsr     pushax
+        lda     #BBC_EDIT_BUF_SIZE
+        ldx     #0
+        jsr     _config_nio_bbc_host_get
+        cmp     #0
+        beq     compose_done
+
+        ; config_nio_compose_uri(host, path, leaf, out, cap)
+        lda     #<_config_nio_store_buf
+        ldx     #>_config_nio_store_buf
+        jsr     pushax
+        jsr     load_browse_path_ax
+        jsr     pushax
+        lda     compose_leaf
+        ldx     compose_leaf+1
+        jsr     pushax
+        lda     #<_uri_buf
+        ldx     #>_uri_buf
+        jsr     pushax
+        lda     #BBC_URI_WORK_MAX
+        ldx     #0
+        jmp     _config_nio_compose_uri
+compose_done:
         rts
 
 
@@ -427,8 +435,8 @@ next_row:
         inc     browse_row_index
         lda     browse_row_index
         cmp     #CONFIG_NIO_BBC_BROWSE_ROWS_COUNT
-        bne     row_loop
-        rts
+        jne     row_loop
+        jmp     _draw_copy_status
 
 
 ; ===========================================================================
@@ -465,64 +473,12 @@ _fetch_browse_page:
 
 
 ; ---------------------------------------------------------------------------
-; config_nio_bbc_host_get(
-;     browse_host,
-;     config_nio_store_buf,
-;     BBC_EDIT_BUF_SIZE);
-;
-; cc65 fastcall:
-;
-;   stacked: browse_host, buffer
-;   AX:      capacity
+; uri_buf = the browsed folder
 ; ---------------------------------------------------------------------------
-
-        lda     _browse_host
-        jsr     pusha
-
-        lda     #<_config_nio_store_buf
-        ldx     #>_config_nio_store_buf
-        jsr     pushax
-
-        lda     #<BBC_EDIT_BUF_SIZE
-        ldx     #>BBC_EDIT_BUF_SIZE
-        jsr     _config_nio_bbc_host_get
-
-        cmp     #0
-        jeq     return0
-
-
-; ---------------------------------------------------------------------------
-; config_nio_compose_uri(
-;     config_nio_store_buf,
-;     state->browse_path,
-;     "",
-;     uri_buf,
-;     BBC_URI_WORK_MAX);
-;
-; cc65 fastcall:
-;
-;   stacked: host, path, leaf, output
-;   AX:      capacity
-; ---------------------------------------------------------------------------
-
-        lda     #<_config_nio_store_buf
-        ldx     #>_config_nio_store_buf
-        jsr     pushax
-
-        jsr     load_browse_path_ax
-        jsr     pushax
 
         lda     #<empty_string
         ldx     #>empty_string
-        jsr     pushax
-
-        lda     #<_uri_buf
-        ldx     #>_uri_buf
-        jsr     pushax
-
-        lda     #<BBC_URI_WORK_MAX
-        ldx     #>BBC_URI_WORK_MAX
-        jsr     _config_nio_compose_uri
+        jsr     _compose_browse_uri
 
         cmp     #0
         jeq     return0
@@ -731,6 +687,12 @@ _handle_browse:
         cmp     #'a'
         jeq     browse_assign
 
+        cmp     #'c'
+        jeq     browse_copy_mark
+
+        cmp     #'p'
+        jeq     browse_copy_paste
+
         ; Return and newline are unchanged by ORA #$20, but use the original
         ; value for clarity.
         lda     browse_saved_key
@@ -866,6 +828,19 @@ browse_parent:
         jsr     load_state
         jsr     _fetch_browse_page
 
+        jmp     return_true
+
+
+; ===========================================================================
+; Mark the selected file for copying, or copy the marked one here
+; ===========================================================================
+
+browse_copy_mark:
+        jsr     _copy_mark
+        jmp     return_true
+
+browse_copy_paste:
+        jsr     _copy_paste
         jmp     return_true
 
 

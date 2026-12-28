@@ -26,4 +26,10 @@ The generator takes the first four lines (160 bytes) from `CNHOSTS`, verifies th
 
 When moving a pane in the artwork, update the matching coordinates in `bbc/config_nio_layout.json` and rerun the generator. The C UI includes the generated header, so row and field locations move together without editing the BBC C/ASM files for each field.
 
+## Browse copy and status row
+
+In Browse, `C` marks the selected file as the copy source and `P` copies it into the folder being browsed; the FujiNet moves the data itself. `C` on the marked file again drops the mark. Folders, and names too long to list in full, cannot be marked. If the destination exists, `P` asks `Replace existing file? Y/N`. Progress is shown in KB and Escape cancels, removing the incomplete file. The mark is kept after a cancel, a declined replace or a failure, and survives changing host, folder and screen.
+
+Messages and the pending source are written over `browse.status` (the template's `Filter:` row), which is left as the artwork has it when there is nothing to show.
+
 Avoid using row 24 for fields that are cleared or fully repainted through `OSWRCH`; writing a full line at the bottom of MODE 7 can scroll the display and move the CRTC screen start.

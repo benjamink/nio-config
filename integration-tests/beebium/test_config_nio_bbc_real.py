@@ -554,3 +554,56 @@ def test_config_nio_bbc_large_directory_renders_real_fujinet(beebium_config_nio,
     )
     assert "fs.ssd" in previous_screen
     assert "fstest.ssd" in previous_screen
+
+
+def test_config_nio_bbc_copies_file_to_another_folder(
+    beebium_config_nio, real_fujinet_config_nio, screen_evidence
+):
+    bbc = beebium_config_nio
+    cfg = real_fujinet_config_nio.run_dir / "fujinet-data" / "cfg"
+    source = cfg / "images" / "longer-navtest.ssd"
+    copy = cfg / "longer-navtest.ssd"
+
+    command(bbc, "*FUJI")
+    type_text(bbc, "*CONFNIO\r")
+    wait_for_screen_text(bbc, "sd0:/")
+    press_key(bbc, "E")
+    type_text(bbc, "\x7f\x7f\x7f\x7f\x7fhost:/\r")
+    wait_for_screen_text(bbc, "host:/")
+    press_key(bbc, "\r", wait=0.5)
+    wait_for_screen_text(bbc, "cfg")
+    select_browse_entry(bbc, "cfg")
+    press_key(bbc, "\r", wait=0.5)
+    wait_for_screen_text(bbc, "Path: /cfg/")
+
+    press_key(bbc, "C", wait=0.5)  # the only entry is the images folder
+    wait_for_screen_text(bbc, "Folders cannot be copied")
+
+    press_key(bbc, "\r", wait=0.5)
+    wait_for_screen_text(bbc, "longer-navtest.ssd")
+    select_browse_entry(bbc, "longer-navtest.ssd")
+    press_key(bbc, "C", wait=0.5)
+    wait_for_screen_text(bbc, "P pastes:", evidence=screen_evidence, label="copy marked")
+
+    press_key(bbc, "U", wait=0.5)
+    wait_for_screen_without_text(bbc, "Path: /cfg/images/")
+    press_key(bbc, "P", wait=0.5)
+    screen = wait_for_screen_text(
+        bbc, "File copied", evidence=screen_evidence, label="file copied"
+    )
+    assert "longer-navtest.ssd" in screen  # the folder was read again
+    assert copy.read_bytes() == source.read_bytes()
+
+    press_key(bbc, "P", wait=0.5)  # success drops the mark
+    wait_for_screen_text(bbc, "C marks a file to copy first")
+
+    # Copy it again from here into the folder that already has it, and decline.
+    select_browse_entry(bbc, "longer-navtest.ssd")
+    press_key(bbc, "C", wait=0.5)
+    press_key(bbc, "W")  # back up to the images folder, listed first
+    press_key(bbc, "\r", wait=0.5)
+    wait_for_screen_text(bbc, "Path: /cfg/images/")
+    press_key(bbc, "P", wait=0.5)
+    wait_for_screen_text(bbc, "Replace existing file? Y/N")
+    press_key(bbc, "N", wait=0.5)
+    wait_for_screen_text(bbc, "Not replaced", evidence=screen_evidence, label="not replaced")
