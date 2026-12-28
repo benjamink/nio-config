@@ -106,7 +106,12 @@ static uint8_t dos_anim_pause;
 static int8_t dos_anim_dir;
 static char dos_uri_buf[FNSVC_MAX_URI + 1];
 static char dos_status_buf[96];
+/* URI of the file marked with C, "" when no copy is pending. */
+static char dos_copy_src[FNSVC_MAX_URI + 1];
+/* Result of a copy key, shown on the Browse status line until the next key. */
+static const char *dos_browse_note;
 
+static void dos_redraw_app(config_nio_state_t *state);
 static void dos_map_selected(config_nio_state_t *state);
 static void dos_toggle_mapping_mode(config_nio_state_t *state);
 static void dos_clear_mapping(config_nio_state_t *state);
@@ -583,7 +588,9 @@ static int dos_confirm_quit(void)
   return result;
 }
 
-static void dos_message_ok(const char *title, const char *message)
+/* A message with an Ok button, or with `confirm` a question whose answer is
+   "no" unless Y is pressed. Returns nonzero for yes. */
+static int dos_message_box(const char *title, const char *message, int confirm)
 {
   int key;
   int x;
@@ -617,19 +624,25 @@ static void dos_message_ok(const char *title, const char *message)
     mvaddnstr(y, x + 2, title ? title : " Message ", w - 4);
     mvaddnstr(y + 2, x + 4, message ? message : "", w - 8);
     attrset(COLOR_PAIR(DOS_COLOR_BUTTON_SELECT));
-    mvaddstr(y + 4, x + 17, " < Ok > ");
+    if (confirm)
+      mvaddstr(y + 4, x + 9, " Y Replace   N Keep ");
+    else
+      mvaddstr(y + 4, x + 17, " < Ok > ");
     attrset(COLOR_PAIR(DOS_COLOR_STATUS));
     refresh();
 
     key = wgetch(stdscr);
     if (key == DOS_KEY_ENTER || key == '\n' || key == '\r' ||
-        dos_key_is_escape(key) || key == 'o' || key == 'O')
+        dos_key_is_escape(key) ||
+        (confirm ? key == 'y' || key == 'Y' || key == 'n' || key == 'N'
+                 : key == 'o' || key == 'O'))
       break;
   }
 
   timeout(DOS_ANIM_FRAME_MS);
   wtimeout(stdscr, DOS_ANIM_FRAME_MS);
   dos_mark_full_redraw();
+  return confirm && (key == 'y' || key == 'Y');
 }
 
 static short dos_pref_color(uint8_t value)
@@ -838,6 +851,11 @@ static void dos_draw_status(const char *help, const char *status)
   dos_curses_print_clip(dos_status_win, help ? help : "", 74);
   wmove(dos_status_win, 2, 2);
   dos_curses_print_clip(dos_status_win, status ? status : "", 74);
+  if (dos_copy_src[0]) {
+    mvwaddstr(dos_status_win, 3, 2, "To copy: ");
+    dos_curses_print_tail(dos_status_win, dos_copy_src, 38);
+    waddstr(dos_status_win, "  (V pastes, C on it drops)");
+  }
   wnoutrefresh(dos_status_win);
 }
 
@@ -1639,8 +1657,8 @@ static void dos_draw_browser(config_nio_state_t *state)
       dos_curses_print_clip(dos_side_win, "(empty)", 18);
   }
   wnoutrefresh(dos_side_win);
-  dos_draw_status("Browse: Tab switches Browse/Slots, arrows move focused pane, Enter acts",
-                  dos_browse_status(state));
+  dos_draw_status("Browse: Tab pane, arrows move, Enter acts, U up, R reload, C copy, V paste",
+                  dos_browse_note ? dos_browse_note : dos_browse_status(state));
 }
 
 static void dos_draw_shell(void)
@@ -1768,7 +1786,7 @@ static void dos_open_browser(config_nio_state_t *state, uint8_t host)
   dos_browser_cache_valid = 0;
   config_nio_set_status(state, "");
   if (!dos_refresh_entries(state)) {
-    dos_message_ok(" Error ", "Error connecting to host");
+    (void) dos_message_box(" Error ", "Error connecting to host", 0);
     return;
   }
   dos_switch_screen(state, DOS_SCREEN_BROWSE);
@@ -1867,6 +1885,122 @@ static void dos_assign_selected_entry(config_nio_state_t *state)
     return;
   }
   config_nio_set_status(state, "Saved URI");
+}
+
+/* C: mark the selected file as the copy source; C on it again drops it. */
+static void dos_copy_mark(config_nio_state_t *state)
+{
+  config_nio_entry_t *entry;
+
+  if (state->entry_count == 0 || dos_selected_entry >= state->entry_count)
+    return;
+  entry = &state->entries[dos_selected_entry];
+  if (entry->is_dir & CONFIG_NIO_ENTRY_FLAG_NAME_TRUNCATED) {
+    dos_browse_note = "Name too long for this client";
+  } else if (entry->is_dir & CONFIG_NIO_ENTRY_FLAG_DIR) {
+    dos_browse_note = "Folders cannot be copied, pick a file";
+  } else if (!config_nio_compose_uri(state->hosts[dos_browser_host],
+                                     state->browse_path, entry->name,
+                                     dos_uri_buf, sizeof(dos_uri_buf))) {
+    dos_browse_note = "URI is too long";
+  } else if (strcmp(dos_copy_src, dos_uri_buf) == 0) {
+    dos_copy_src[0] = 0;
+    dos_browse_note = "Copy dropped";
+  } else {
+    strcpy(dos_copy_src, dos_uri_buf);
+    dos_browse_note = "Go to the destination folder and press V";
+  }
+}
+
+static void dos_copy_show(const char *status)
+{
+  dos_draw_status("Copying... Esc cancels", status);
+  doupdate();
+}
+
+/* Between the steps of a copy. Nonzero (Esc was pressed) cancels it. */
+static int dos_copy_progress(uint32_t copied, uint32_t total, void *ctx)
+{
+  int key;
+  int cancel;
+
+  (void) ctx;
+  sprintf(dos_status_buf, "%lu of %lu KB",
+          (unsigned long) ((copied + 1023UL) >> 10),
+          (unsigned long) ((total + 1023UL) >> 10));
+  dos_copy_show(dos_status_buf);
+  cancel = 0;
+  while ((key = wgetch(stdscr)) != ERR)
+    if (dos_key_is_escape(key))
+      cancel = 1;
+  return cancel;
+}
+
+/* Copy the marked file to the folder URI in dos_uri_buf. */
+static uint8_t dos_copy_run(uint8_t overwrite)
+{
+  uint8_t result;
+
+  dos_copy_show("Starting");
+  flushinp();
+  timeout(0);
+  result = config_nio_copy_file(dos_copy_src, dos_uri_buf, overwrite,
+                                dos_copy_progress, NULL);
+  timeout(DOS_ANIM_FRAME_MS);
+  flushinp();
+  return result;
+}
+
+/* V: copy the marked file into the folder being browsed. */
+static void dos_copy_paste(config_nio_state_t *state)
+{
+  uint16_t len;
+  uint8_t result;
+
+  if (!dos_copy_src[0]) {
+    dos_browse_note = "Press C on a file first";
+    return;
+  }
+  if (!config_nio_compose_uri(state->hosts[dos_browser_host], state->browse_path,
+                              "", dos_uri_buf, sizeof(dos_uri_buf) - 1)) {
+    dos_browse_note = "Path is too long";
+    return;
+  }
+  len = (uint16_t) strlen(dos_uri_buf);
+  if (dos_uri_buf[len - 1] != '/') {  /* name a folder, whatever the host looks like */
+    dos_uri_buf[len] = '/';
+    dos_uri_buf[len + 1] = 0;
+  }
+  result = dos_copy_run(0);
+  if (result == CONFIG_NIO_COPY_EXISTS) {
+    if (!dos_message_box(" Confirmation ", "File exists. Replace it?", 1)) {
+      dos_browse_note = "Not copied";
+      return;
+    }
+    dos_redraw_app(state);
+    result = dos_copy_run(1);
+  }
+  switch (result) {
+  case CONFIG_NIO_COPY_OK:
+    dos_copy_src[0] = 0;
+    (void) dos_refresh_entries(state);
+    dos_browse_note = "File copied";
+    break;
+  case CONFIG_NIO_COPY_CANCELLED:
+    dos_browse_note = "Copy cancelled";
+    break;
+  case CONFIG_NIO_COPY_REFUSED:
+    dos_browse_note = "Cannot copy a file onto itself";
+    break;
+  case CONFIG_NIO_COPY_UNSUPPORTED:
+    dos_browse_note = "Update FujiNet firmware to copy";
+    break;
+  default:
+    sprintf(dos_status_buf, "Copy failed: error %u status %u",
+            (unsigned) fnsvc_last_error(), (unsigned) fnsvc_last_status());
+    dos_browse_note = dos_status_buf;
+    break;
+  }
 }
 
 static void dos_browser_enter(config_nio_state_t *state)
@@ -2096,6 +2230,7 @@ static int dos_handle_pref_edit_key(config_nio_state_t *state, int key)
 
 static int dos_handle_key(config_nio_state_t *state, int key)
 {
+  dos_browse_note = NULL;
   if (dos_screen == DOS_SCREEN_PREFS && dos_pref_editing)
     return dos_handle_pref_edit_key(state, key);
 
@@ -2183,6 +2318,10 @@ static int dos_handle_key(config_nio_state_t *state, int key)
       (void) dos_refresh_entries(state);
     } else if (key == 'a' || key == 'A') {
       dos_assign_selected_entry(state);
+    } else if (key == 'c' || key == 'C') {
+      dos_copy_mark(state);
+    } else if (key == 'v' || key == 'V') {
+      dos_copy_paste(state);
     }
   } else if (dos_screen == DOS_SCREEN_SLOTS) {
     if ((key == 'n' || key == 'N') && state->slots_more) {
