@@ -10,6 +10,8 @@
 #define RAW_HELP 0x5F
 #define RAW_BACKSPACE 0x41
 #define RAW_TAB 0x42
+#define RAW_C 0x33
+#define RAW_P 0x19
 #define RAW_KEY_UP 0x80
 #define QUAL_SHIFT 0x0003
 #define QUAL_ALT 0x0030
@@ -40,6 +42,10 @@ amiga_key_t amiga_key_from_raw(uint16_t code, uint16_t qualifier)
     return AMIGA_KEY_CANCEL;
   case RAW_HELP:
     return AMIGA_KEY_HELP;
+  case RAW_C:
+    return AMIGA_KEY_COPY;
+  case RAW_P:
+    return AMIGA_KEY_PASTE;
   case RAW_TAB:
     return (qualifier & QUAL_SHIFT) ? AMIGA_KEY_PREV_PAGE : AMIGA_KEY_NEXT_PAGE;
   default:

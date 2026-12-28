@@ -135,6 +135,9 @@ typedef struct {
   int16_t mount_slot;
   int16_t add_slot;      /* suggested slot for the Add prompt, or -1 */
   uint8_t mount_return;
+  /* The file marked with Copy; copy_uri[0] == 0 when none is pending. */
+  char copy_uri[CONFIG_NIO_URI_MAX + 1];
+  char copy_name[40];
   /* Occupied catalogue slots, as FIN/FOUT/FMOUNT number them (the
    * Catalogue tab's rows). */
   uint8_t cat_slot[AMIGA_CAT_SLOTS];
@@ -178,6 +181,19 @@ config_nio_entry_t *amiga_ctl_browse_row_entry(amiga_ctl_t *ctl, uint16_t row);
 int amiga_ctl_browse_uri(amiga_ctl_t *ctl, char *out, uint16_t cap);
 int amiga_ctl_browse_assign(amiga_ctl_t *ctl, uint8_t slot,
                             uint8_t readonly);
+/* Copy a file, inside the FujiNet: mark the selected Browse file, go to
+ * any host and drawer, paste.  The mark survives everything but a
+ * successful paste, drop and a new mark. */
+int amiga_ctl_copy_mark(amiga_ctl_t *ctl);
+void amiga_ctl_copy_drop(amiga_ctl_t *ctl);
+/* Asked after every copy step; nonzero cancels the copy. */
+typedef int (*amiga_copy_poll_fn)(void *ctx);
+/* Copies the marked file into the drawer Browse shows.  state->status holds
+ * the progress when `poll` (may be NULL) is called.  Returns a
+ * CONFIG_NIO_COPY_* code; on CONFIG_NIO_COPY_EXISTS ask, then call again
+ * with `overwrite`. */
+uint8_t amiga_ctl_copy_paste(amiga_ctl_t *ctl, uint8_t overwrite,
+                             amiga_copy_poll_fn poll, void *poll_ctx);
 /* Browse > Catalogue (FIN image): reuses the image's slot, else the
  * first empty one. */
 int amiga_ctl_browse_add(amiga_ctl_t *ctl, uint8_t readonly);

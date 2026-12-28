@@ -16,6 +16,8 @@ void test_input(void)
   CHECK(amiga_key_from_raw(0x5F, 0) == AMIGA_KEY_HELP);
   CHECK(amiga_key_from_raw(0x42, 0) == AMIGA_KEY_NEXT_PAGE);
   CHECK(amiga_key_from_raw(0x42, 0x0001) == AMIGA_KEY_PREV_PAGE);
+  CHECK(amiga_key_from_raw(0x33, 0) == AMIGA_KEY_COPY);
+  CHECK(amiga_key_from_raw(0x19, 0) == AMIGA_KEY_PASTE);
   CHECK(amiga_key_from_raw(0x4C | 0x80, 0) == AMIGA_KEY_NONE);
   CHECK(amiga_key_from_raw(0x20, 0) == AMIGA_KEY_NONE);
 

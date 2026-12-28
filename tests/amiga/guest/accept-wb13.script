@@ -5,6 +5,26 @@ dump hosts
 host select 3
 browse
 wait 25
+; copy to another drawer (needs big/zdir), then decline and replace
+select standard.adf
+copy
+select big
+enter
+select zdir
+enter
+paste
+parent
+parent
+select standard.adf
+copy
+select big
+enter
+select zdir
+enter
+paste
+paste replace
+parent
+parent
 select standard.adf
 mount DO0: ro
 dump drives

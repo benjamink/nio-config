@@ -70,6 +70,8 @@ enum {
   ACT_BROWSE_REFRESH,
   ACT_BROWSE_MOUNT,
   ACT_BROWSE_ADD,
+  ACT_BROWSE_COPY,    /* the button reads Paste while a copy is pending */
+  ACT_BROWSE_PASTE,
   ACT_ADD_COMMIT,
   ACT_ADD_CANCEL,
   ACT_SLOT_SET,
@@ -105,7 +107,7 @@ static const gui_button_t page_buttons[AMIGA_PAGE_COUNT][AMIGA_BUTTON_COUNT] = {
     { "Move Up", ACT_HOST_UP }, { "Move Down", ACT_HOST_DOWN } },
   { { "Open", ACT_BROWSE_OPEN }, { "Parent", ACT_BROWSE_PARENT },
     { "Refresh", ACT_BROWSE_REFRESH }, { "Mount...", ACT_BROWSE_MOUNT },
-    { "Catalogue", ACT_BROWSE_ADD }, { NULL, ACT_NONE } },
+    { "Catalogue", ACT_BROWSE_ADD }, { "Copy", ACT_BROWSE_COPY } },
   { { "Mount...", ACT_SLOT_MOUNT }, { "Set", ACT_SLOT_SET },
     { "Clear", ACT_SLOT_CLEAR }, { NULL, ACT_NONE }, { NULL, ACT_NONE },
     { NULL, ACT_NONE } },
@@ -180,6 +182,10 @@ static int tiles_on(void)
 static struct Requester block_req;
 static uint8_t busy_depth;
 
+/* While a copy runs the only page button is Cancel. */
+static uint8_t copying;
+static uint8_t copy_cancelled;
+
 static ULONG last_secs;
 static ULONG last_micros;
 static uint16_t last_index = AMIGA_LIST_NONE;
@@ -195,13 +201,21 @@ typedef char rate_ask_fits_tmp_text[sizeof(tmp_text) >= AMIGA_RATE_ASK_MAX ? 1 :
 static char uri_text[CONFIG_NIO_URI_MAX + 1];
 /* ---- Menus ------------------------------------------------------------ */
 
-static struct IntuiText menu_text[7 + AMIGA_HELP_TOPICS];
+enum { MENU_PROJECT, MENU_EDIT, MENU_SETTINGS, MENU_HELP, MENU_COUNT };
+enum { EDIT_COPY, EDIT_PASTE, EDIT_FORGET, EDIT_COUNT };
+
+static struct IntuiText menu_text[7 + EDIT_COUNT + AMIGA_HELP_TOPICS];
 static struct MenuItem project_items[2];
+static struct MenuItem edit_items[EDIT_COUNT];
 static struct MenuItem settings_items[5];
 static struct MenuItem help_items[AMIGA_HELP_TOPICS];
-static struct Menu menus[3];
+static struct Menu menus[MENU_COUNT];
 static const char *const project_labels[2] = { "About...", "Quit" };
 static const char project_keys[2] = { '?', 'Q' };
+static const char *const edit_labels[EDIT_COUNT] = {
+  "Copy File", "Paste File", "Forget Copy"
+};
+static const char edit_keys[EDIT_COUNT] = { 'C', 'P', 0 };
 static const char *const settings_labels[5] = {
   "Dates YY-MM-DD", "Dates YY-DD-MM", "Sizes Full", "Sizes Compact",
   "Configure"
@@ -972,12 +986,21 @@ static void gui_paint_info(void)
 {
   config_nio_state_t *s = gctl->state;
   uint8_t cols = (uint8_t) (layout.info.width / FONT_W);
+  char pending[32];
+  uint8_t pending_len = 0;
 
+  /* Hosts and Browse, where the destination is chosen, name the file. */
+  if (gctl->copy_uri[0] && (gctl->page == AMIGA_PAGE_HOSTS ||
+                            gctl->page == AMIGA_PAGE_BROWSE))
+    pending_len = (uint8_t) amiga_sprintf(pending, "  [Copy: %.20s]",
+                                          gctl->copy_name);
   fill(&layout.info, theme.background);
   switch (gctl->page) {
   case AMIGA_PAGE_HOSTS:
     amiga_sprintf(tmp_text, "FujiNet hosts (%u of %u)", (unsigned) s->host_count,
             (unsigned) CONFIG_NIO_MAX_HOSTS);
+    if (pending_len)
+      strcat(tmp_text, pending);
     break;
   case AMIGA_PAGE_BROWSE:
     if (!gctl->browse_open || gctl->browse_host >= s->host_count) {
@@ -990,9 +1013,12 @@ static void gui_paint_info(void)
       /* "sd0:/" + "GAMES/" -> "sd0:/GAMES/", not "sd0://GAMES/". */
       amiga_sprintf(tmp_text, "%s%s%s", host,
                     hl && host[hl - 1] == '/' ? "" : "/", s->browse_path);
-      amiga_clip_tail(uri_text, sizeof(uri_text), tmp_text, cols);
+      amiga_clip_tail(uri_text, sizeof(uri_text), tmp_text,
+                      (uint8_t) (cols - pending_len));
       strcpy(tmp_text, uri_text);
     }
+    if (pending_len)
+      strcat(tmp_text, pending);
     break;
   case AMIGA_PAGE_CATALOGUE:
     amiga_sprintf(tmp_text, "%sSlot Mode Image   (%u of %u slots used)",
@@ -1107,7 +1133,11 @@ static void gui_paint_buttons(void)
     amiga_rect_t in = amiga_rect_inset(layout.button[i], 2, 1);
     const char *label = b->label;
 
-    if (b->action == ACT_MOUNT_COMMIT &&
+    if (copying)
+      label = i == AMIGA_BUTTON_COUNT - 1 ? "Cancel" : NULL;
+    else if (b->action == ACT_BROWSE_COPY && gctl->copy_uri[0])
+      label = "Paste";
+    else if (b->action == ACT_MOUNT_COMMIT &&
         gctl->drives.selected != AMIGA_LIST_NONE &&
         amiga_ctl_drive_mounted(gctl, (uint8_t) gctl->drives.selected))
       label = "Replace";
@@ -2625,15 +2655,16 @@ static int cfg_handle_menu(UWORD code, int *quit)
 
     if (!item)
       break;
-    if (MENUNUM(code) == 0) {
+    /* The Edit menu has nothing to act on here. */
+    if (MENUNUM(code) == MENU_PROJECT) {
       if (ITEMNUM(code) == 0)
         about();
       else
         *quit = 1;
-    } else if (MENUNUM(code) == 1) {
+    } else if (MENUNUM(code) == MENU_SETTINGS) {
       if (ITEMNUM(code) != SETTINGS_CONFIGURE)   /* already open */
         settings = 1;
-    } else if (MENUNUM(code) == 2) {
+    } else if (MENUNUM(code) == MENU_HELP) {
       cfg_open_help((uint8_t) ITEMNUM(code));
     }
     code = item->NextSelect;
@@ -3352,6 +3383,77 @@ static int gui_confirm_action(uint8_t action)
 
 static int gui_touch_drive(const char *name);
 
+/* ---- Copy a file ------------------------------------------------------- */
+
+/* Takes the window's pending messages during a copy.  Only Cancel (the
+ * button, Esc or the close gadget) does anything. */
+static void copy_drain(void)
+{
+  struct IntuiMessage *msg;
+
+  while ((msg = (struct IntuiMessage *) GetMsg(win->UserPort)) != NULL) {
+    ULONG cls = msg->Class;
+    UWORD code = msg->Code;
+    UWORD qual = msg->Qualifier;
+    struct Gadget *g = (struct Gadget *) msg->IAddress;
+
+    ReplyMsg((struct Message *) msg);
+    if (cls == CLOSEWINDOW ||
+        (cls == GADGETUP &&
+         g->GadgetID == GID_BTN0 + AMIGA_BUTTON_COUNT - 1) ||
+        (cls == RAWKEY && amiga_key_from_raw(code, qual) == AMIGA_KEY_CANCEL))
+      copy_cancelled = 1;
+  }
+}
+
+static int copy_poll(void *ctx)
+{
+  (void) ctx;
+  copy_drain();
+  gui_paint_status();
+  return copy_cancelled;
+}
+
+/* The window stays unblocked, so no busy requester: copy_drain ignores
+ * everything but Cancel, and the menus are off meanwhile. */
+static uint8_t gui_copy_run(uint8_t overwrite)
+{
+  uint8_t rc;
+
+  copying = 1;
+  copy_cancelled = 0;
+  if (menus_attached)
+    ClearMenuStrip(win);
+  amiga_sprintf(tmp_text, "Copying %.24s... (Esc cancels)", gctl->copy_name);
+  config_nio_set_status(gctl->state, tmp_text);
+  gui_paint_buttons();
+  gui_paint_status();
+  rc = amiga_ctl_copy_paste(gctl, overwrite, copy_poll, NULL);
+  /* A Cancel that came too late must not reach the main loop, where Esc
+   * would quit. */
+  copy_drain();
+  if (menus_attached)
+    (void) SetMenuStrip(win, &menus[0]);
+  copying = 0;
+  return rc;
+}
+
+static void gui_paste(void)
+{
+  /* Without a mark or a Browse listing the controller only says why. */
+  if (!gctl->copy_uri[0] || gctl->page != AMIGA_PAGE_BROWSE ||
+      !gctl->browse_open) {
+    (void) amiga_ctl_copy_paste(gctl, 0, NULL, NULL);
+    return;
+  }
+  if (gui_copy_run(0) != CONFIG_NIO_COPY_EXISTS)
+    return;
+  amiga_sprintf(tmp_text, "%.39s is already here.\nReplace it?",
+                gctl->copy_name);
+  if (confirm(tmp_text))
+    (void) gui_copy_run(1);
+}
+
 static void gui_do_action(uint8_t action)
 {
   uint8_t old_page = gctl->page;
@@ -3359,6 +3461,11 @@ static void gui_do_action(uint8_t action)
 
   if (!gui_confirm_action(action))
     return;
+  if (action == ACT_BROWSE_PASTE) {
+    gui_paste();
+    gui_after_action(old_page);
+    return;
+  }
   busy_begin();
   switch (action) {
   case ACT_HOST_BROWSE:
@@ -3402,6 +3509,9 @@ static void gui_do_action(uint8_t action)
       set_ro(1);
       amiga_typeahead_reset(&slot_typing);
     }
+    break;
+  case ACT_BROWSE_COPY:
+    (void) amiga_ctl_copy_mark(gctl);
     break;
   case ACT_ADD_COMMIT:
     if (gctl->slots.selected != AMIGA_LIST_NONE)
@@ -3733,6 +3843,14 @@ not_scroll:
     if (gctl->page == AMIGA_PAGE_BROWSE)
       gui_do_action(ACT_BROWSE_PARENT);
     return 0;
+  case AMIGA_KEY_COPY:
+    if (gctl->page == AMIGA_PAGE_BROWSE)
+      gui_do_action(ACT_BROWSE_COPY);
+    return 0;
+  case AMIGA_KEY_PASTE:
+    if (gctl->page == AMIGA_PAGE_BROWSE)
+      gui_do_action(ACT_BROWSE_PASTE);
+    return 0;
   case AMIGA_KEY_CANCEL:
     if (gctl->page == AMIGA_PAGE_MOUNT) {
       gui_do_action(ACT_MOUNT_CANCEL);
@@ -3792,6 +3910,8 @@ static int gui_handle_gadget(struct Gadget *g, struct IntuiMessage *msg,
   } else if (id >= GID_BTN0 && id < GID_COUNT) {
     uint8_t action = page_buttons[gctl->page][id - GID_BTN0].action;
 
+    if (action == ACT_BROWSE_COPY && gctl->copy_uri[0])
+      action = ACT_BROWSE_PASTE;
     if (action == ACT_DRIVE_LAUNCH)
       return gui_open_launch();
     if (action != ACT_NONE)
@@ -3843,6 +3963,13 @@ static void gui_make_menus(void)
               (WORD) (i * 10), w, COMMSEQ, 0, project_keys[i]);
     project_items[i].NextItem = i + 1 < 2 ? &project_items[i + 1] : NULL;
   }
+  w = (WORD) (11 * FONT_W + COMMWIDTH + 8);
+  for (i = 0; i < EDIT_COUNT; i++) {
+    make_item(&edit_items[i], &menu_text[7 + i], edit_labels[i],
+              (WORD) (i * 10), w, (UWORD) (edit_keys[i] ? COMMSEQ : 0), 0,
+              edit_keys[i]);
+    edit_items[i].NextItem = i + 1 < EDIT_COUNT ? &edit_items[i + 1] : NULL;
+  }
   w = (WORD) (14 * FONT_W + CHECKWIDTH + 8);
   for (i = 0; i < 4; i++) {
     UWORD checked = 0;
@@ -3862,33 +3989,41 @@ static void gui_make_menus(void)
   /* Help menu: Contents (Right-Amiga-H), then every topic. */
   w = (WORD) (22 * FONT_W + COMMWIDTH + 8);
   for (i = 0; i < AMIGA_HELP_TOPICS; i++) {
-    make_item(&help_items[i], &menu_text[7 + i], amiga_help_title(i),
+    make_item(&help_items[i], &menu_text[7 + EDIT_COUNT + i],
+              amiga_help_title(i),
               (WORD) (i * 10), w, (UWORD) (i == 0 ? COMMSEQ : 0), 0,
               (BYTE) (i == 0 ? 'H' : 0));
     help_items[i].NextItem = i + 1 < AMIGA_HELP_TOPICS ? &help_items[i + 1]
                                                        : NULL;
   }
   memset(menus, 0, sizeof(menus));
-  menus[0].NextMenu = &menus[1];
-  menus[0].LeftEdge = 0;
-  menus[0].Width = 8 * FONT_W;
-  menus[0].Height = 10;
-  menus[0].Flags = MENUENABLED;
-  menus[0].MenuName = (APTR) "Project";
-  menus[0].FirstItem = &project_items[0];
-  menus[1].LeftEdge = 9 * FONT_W;
-  menus[1].Width = 9 * FONT_W;
-  menus[1].Height = 10;
-  menus[1].Flags = MENUENABLED;
-  menus[1].MenuName = (APTR) "Settings";
-  menus[1].FirstItem = &settings_items[0];
-  menus[1].NextMenu = &menus[2];
-  menus[2].LeftEdge = 19 * FONT_W;
-  menus[2].Width = 5 * FONT_W;
-  menus[2].Height = 10;
-  menus[2].Flags = MENUENABLED;
-  menus[2].MenuName = (APTR) "Help";
-  menus[2].FirstItem = &help_items[0];
+  menus[MENU_PROJECT].NextMenu = &menus[MENU_EDIT];
+  menus[MENU_PROJECT].LeftEdge = 0;
+  menus[MENU_PROJECT].Width = 8 * FONT_W;
+  menus[MENU_PROJECT].Height = 10;
+  menus[MENU_PROJECT].Flags = MENUENABLED;
+  menus[MENU_PROJECT].MenuName = (APTR) "Project";
+  menus[MENU_PROJECT].FirstItem = &project_items[0];
+  menus[MENU_EDIT].NextMenu = &menus[MENU_SETTINGS];
+  menus[MENU_EDIT].LeftEdge = 9 * FONT_W;
+  menus[MENU_EDIT].Width = 5 * FONT_W;
+  menus[MENU_EDIT].Height = 10;
+  menus[MENU_EDIT].Flags = MENUENABLED;
+  menus[MENU_EDIT].MenuName = (APTR) "Edit";
+  menus[MENU_EDIT].FirstItem = &edit_items[0];
+  menus[MENU_SETTINGS].NextMenu = &menus[MENU_HELP];
+  menus[MENU_SETTINGS].LeftEdge = 15 * FONT_W;
+  menus[MENU_SETTINGS].Width = 9 * FONT_W;
+  menus[MENU_SETTINGS].Height = 10;
+  menus[MENU_SETTINGS].Flags = MENUENABLED;
+  menus[MENU_SETTINGS].MenuName = (APTR) "Settings";
+  menus[MENU_SETTINGS].FirstItem = &settings_items[0];
+  menus[MENU_HELP].LeftEdge = 25 * FONT_W;
+  menus[MENU_HELP].Width = 5 * FONT_W;
+  menus[MENU_HELP].Height = 10;
+  menus[MENU_HELP].Flags = MENUENABLED;
+  menus[MENU_HELP].MenuName = (APTR) "Help";
+  menus[MENU_HELP].FirstItem = &help_items[0];
   menus_attached = SetMenuStrip(win, &menus[0]) ? 1 : 0;
 }
 
@@ -3898,27 +4033,38 @@ static int gui_handle_menu(UWORD code)
   int quit = 0;
   int settings = 0;
   int configure = 0;
+  uint8_t edit = ACT_NONE;
 
   while (code != MENUNULL) {
     struct MenuItem *item = ItemAddress(&menus[0], code);
 
     if (!item)
       break;
-    if (MENUNUM(code) == 0) {
+    if (MENUNUM(code) == MENU_PROJECT) {
       if (ITEMNUM(code) == 0)
         about();
       else
         quit = 1;
-    } else if (MENUNUM(code) == 1) {
+    } else if (MENUNUM(code) == MENU_EDIT) {
+      if (ITEMNUM(code) == EDIT_FORGET) {
+        amiga_ctl_copy_drop(gctl);
+        gui_after_action(gctl->page);
+      } else {
+        edit = ITEMNUM(code) == EDIT_COPY ? ACT_BROWSE_COPY : ACT_BROWSE_PASTE;
+      }
+    } else if (MENUNUM(code) == MENU_SETTINGS) {
       if (ITEMNUM(code) == SETTINGS_CONFIGURE)
         configure = 1;
       else
         settings = 1;
-    } else if (MENUNUM(code) == 2) {
+    } else if (MENUNUM(code) == MENU_HELP) {
       gui_open_help((uint8_t) ITEMNUM(code));
     }
     code = item->NextSelect;
   }
+  /* After the walk: a paste takes the menus down while it runs. */
+  if (edit != ACT_NONE && !quit)
+    gui_do_action(edit);
   if (settings) {
     uint8_t date = (settings_items[1].Flags & CHECKED)
                    ? CONFIG_NIO_PREF_DATE_YDM : CONFIG_NIO_PREF_DATE_YMD;

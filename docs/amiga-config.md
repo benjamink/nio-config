@@ -11,6 +11,7 @@ Kickstart/Workbench 1.3 and later, in one window on the Workbench screen.
 | --- | --- |
 | Hosts: add, edit, delete, move, browse | **Hosts** page: list of up to 64 hosts, `URI` field; Browse / Add / Replace / Remove / Move Up / Move Down |
 | Browse a host, enter directories, assign a file to a slot, map it to a drive | **Browse** page: name, size (or `Drawer`) and date; Open / Parent / Refresh / **Mount…** / **Catalogue**. Mount lists the drives and what each holds; pick one, keep or untick `RO`, and press Mount (or Replace) |
+| Copy a file to another host or folder | **Browse** page: **Copy** (`C`) a file, open the destination, **Paste** (`P`) |
 | Slots: page through 0–255, edit, clear | **Catalogue** page: the occupied slots that FMOUNT mounts from; Mount… / Set / Clear |
 | Drive map and "Mount + Exit" | **Drives** page: drive, mode, slot and image; Eject runs `FUMOUNT drive` |
 | Preferences | **Settings** menu: date `YY-MM-DD`/`YY-DD-MM`, sizes Full/Compact |
@@ -143,6 +144,26 @@ back. Typing a number jumps to that slot: `2` then `3` goes to slot 23, and
 after a 2 second pause the next digit starts a new number. On a slot that holds a different image the button reads **Replace**
 and asks first.
 
+### Copying a file
+
+1. On **Browse**, select the file and press **Copy** (`C`, Right-Amiga-C, or
+   **Edit ▸ Copy File**). Drawers, and names too long for this client, are
+   refused. The **Hosts** and **Browse** pages show `[Copy: name]` while it is
+   pending.
+2. Go to any host and drawer.
+3. Press **Paste** (the same button; `P`, Right-Amiga-P, or **Edit ▸ Paste
+   File**). If the file is already there, config-nio asks before replacing it.
+
+The FujiNet copies the file itself, so no data passes through the Amiga. The
+status line shows the progress; **Cancel**, Esc or the close gadget stops the
+copy and removes the incomplete file. After a successful copy the drawer is
+read again and the mark cleared. After a failure, a cancel or a declined
+replace the file stays marked for another try; **Edit ▸ Forget Copy** drops
+it. Firmware without the copy command gives "Update FujiNet firmware to
+copy". In a script, `copy` marks the selected entry, `paste` copies it (and
+fails if the file exists), `paste replace` overwrites, and `forget` drops the
+mark.
+
 When mounting, config-nio puts the image in a catalogue slot for you, as `FIN` would. It
 reuses the slot that already holds that image, otherwise the first empty
 one, and the status line names the slot. The **Catalogue** page lists the
@@ -156,6 +177,8 @@ page.
   `..` row at the top of a drawer's listing, goes to the parent drawer. Help shows About. Esc quits.
 - Remove, Clear, Eject and Replace ask for confirmation first.
 - **Project** menu: About… (Right-Amiga-?), Quit (Right-Amiga-Q).
+- **Edit** menu: Copy File (Right-Amiga-C), Paste File (Right-Amiga-P),
+  Forget Copy.
 - **Settings** menu: date and size formats, and **Configure** (the
   Configuration window below).
 

@@ -962,13 +962,128 @@ int amiga_ctl_drive_remount(amiga_ctl_t *ctl, uint8_t unit)
   return 1;
 }
 
-static void set_mount_name(amiga_ctl_t *ctl, const char *uri)
+/* The last part of `uri`, clipped to fit `out`. */
+static void leaf_name(const char *uri, char *out, uint16_t cap)
 {
   const char *name = strrchr(uri, '/');
+  size_t len;
 
   name = name && name[1] ? name + 1 : uri;
-  strncpy(ctl->mount_name, name, sizeof(ctl->mount_name) - 1);
-  ctl->mount_name[sizeof(ctl->mount_name) - 1] = 0;
+  len = strlen(name);
+  if (len >= cap)
+    len = cap - 1;
+  memcpy(out, name, len);
+  out[len] = 0;
+}
+
+static void set_mount_name(amiga_ctl_t *ctl, const char *uri)
+{
+  leaf_name(uri, ctl->mount_name, sizeof(ctl->mount_name));
+}
+
+int amiga_ctl_copy_mark(amiga_ctl_t *ctl)
+{
+  static char uri[CONFIG_NIO_URI_MAX + 1];
+
+  if (ctl->page != AMIGA_PAGE_BROWSE || !ctl->browse_open) {
+    status(ctl, "Select a file on Browse to copy");
+    return 0;
+  }
+  if (!amiga_ctl_browse_uri(ctl, uri, sizeof(uri)))
+    return 0;
+  strcpy(ctl->copy_uri, uri);
+  leaf_name(uri, ctl->copy_name, sizeof(ctl->copy_name));
+  amiga_sprintf(ctl->msg, "Copy %.40s: open a drawer, then Paste",
+                ctl->copy_name);
+  status(ctl, ctl->msg);
+  return 1;
+}
+
+void amiga_ctl_copy_drop(amiga_ctl_t *ctl)
+{
+  status(ctl, ctl->copy_uri[0] ? "Copy forgotten" : "No copy pending");
+  ctl->copy_uri[0] = 0;
+}
+
+typedef struct {
+  amiga_ctl_t *ctl;
+  amiga_copy_poll_fn poll;
+  void *poll_ctx;
+} copy_run_t;
+
+static int copy_progress(uint32_t copied, uint32_t total, void *ctx)
+{
+  copy_run_t *run = (copy_run_t *) ctx;
+  amiga_ctl_t *ctl = run->ctl;
+  unsigned long done = (unsigned long) ((copied + 1023UL) / 1024UL);
+
+  if (total)
+    amiga_sprintf(ctl->msg, "Copying %.24s: %luK of %luK", ctl->copy_name,
+                  done, (unsigned long) ((total + 1023UL) / 1024UL));
+  else
+    amiga_sprintf(ctl->msg, "Copying %.24s: %luK", ctl->copy_name, done);
+  status(ctl, ctl->msg);
+  return run->poll ? run->poll(run->poll_ctx) : 0;
+}
+
+uint8_t amiga_ctl_copy_paste(amiga_ctl_t *ctl, uint8_t overwrite,
+                             amiga_copy_poll_fn poll, void *poll_ctx)
+{
+  static char dest[FNSVC_MAX_URI + 1];
+  copy_run_t run;
+  uint16_t len;
+  uint8_t rc;
+
+  if (!ctl->copy_uri[0]) {
+    status(ctl, "Use Copy on a file first");
+    return CONFIG_NIO_COPY_FAILED;
+  }
+  if (ctl->page != AMIGA_PAGE_BROWSE || !ctl->browse_open) {
+    status(ctl, "Open the destination drawer on Browse");
+    return CONFIG_NIO_COPY_FAILED;
+  }
+  if (!browse_uri(ctl, dest, sizeof(dest) - 1)) {
+    status(ctl, "Path is too long");
+    return CONFIG_NIO_COPY_FAILED;
+  }
+  /* A trailing '/' names a folder, whatever the host looks like. */
+  len = (uint16_t) strlen(dest);
+  if (dest[len - 1] != '/') {
+    dest[len] = '/';
+    dest[len + 1] = 0;
+  }
+  run.ctl = ctl;
+  run.poll = poll;
+  run.poll_ctx = poll_ctx;
+  rc = config_nio_copy_file(ctl->copy_uri, dest, overwrite, copy_progress,
+                            &run);
+  switch (rc) {
+  case CONFIG_NIO_COPY_OK:
+    ctl->copy_uri[0] = 0;
+    (void) amiga_ctl_browse_reread(ctl);
+    status(ctl, "File copied");
+    break;
+  case CONFIG_NIO_COPY_EXISTS:
+    amiga_sprintf(ctl->msg, "%.40s exists here: not replaced", ctl->copy_name);
+    status(ctl, ctl->msg);
+    break;
+  case CONFIG_NIO_COPY_CANCELLED:
+    status(ctl, "Copy cancelled");
+    break;
+  case CONFIG_NIO_COPY_REFUSED:
+    status(ctl, "Cannot copy a file onto itself");
+    break;
+  case CONFIG_NIO_COPY_UNSUPPORTED:
+    status(ctl, "Update FujiNet firmware to copy");
+    break;
+  default:
+    amiga_sprintf(ctl->msg, "Copy failed: error %u status %u",
+                  (unsigned) fnsvc_last_error(),
+                  (unsigned) fnsvc_last_status());
+    status(ctl, ctl->msg);
+    break;
+  }
+  return rc;
 }
 
 static void enter_mount(amiga_ctl_t *ctl)
