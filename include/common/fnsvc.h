@@ -62,6 +62,22 @@ int fnsvc_list_directory_flags(const char *uri, fnsvc_list_cb cb, void *ctx);
 int fnsvc_list_pages(const char *uri, uint32_t first_entry, uint8_t refresh,
                      fnsvc_list_cb cb, void *ctx, uint32_t *total,
                      uint16_t *delivered);
+/* One step of a copy made inside the FujiNet (FileDevice CopyFile). dest may
+ * end in '/' to name a folder. Start at offset 0 and pass back next_offset
+ * until FNSVC_COPY_DONE. Returns 0 on failure; fnsvc_last_error() is
+ * FNSVC_ERR_UNSUPPORTED on firmware without CopyFile. Most callers want
+ * config_nio_copy_file(), which repeats the steps. */
+#define FNSVC_COPY_OVERWRITE 0x01  /* request: replace dest if it exists */
+#define FNSVC_COPY_ABORT     0x02  /* request: give up, remove the partial file */
+#define FNSVC_COPY_DONE      0x01  /* reply */
+#define FNSVC_COPY_EXISTS    0x02  /* reply: dest exists, nothing was copied */
+typedef struct {
+  uint8_t flags;
+  uint32_t next_offset;
+  uint32_t total;
+} fnsvc_copy_t;
+int fnsvc_copy_step(const char *src, const char *dest, uint32_t offset,
+                    uint8_t flags, fnsvc_copy_t *out);
 /* Mount `uri` in active disk slot `slot`, with its image type detected by
  * NIO. sector_size_hint is the sector size this machine uses for headerless
  * raw media: NIO applies it only when the image's content does not identify

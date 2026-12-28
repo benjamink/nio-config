@@ -86,6 +86,7 @@ CONFIG_NIO_EXTRA_SRCS_amiga := \
 	$(SRC_DIR)/platform/portable/config_nio_state.c \
 	$(SRC_DIR)/platform/portable/config_nio_store.c \
 	$(SRC_DIR)/platform/portable/config_nio_tables.c \
+	$(SRC_DIR)/platform/portable/config_nio_copy.c \
 	$(SRC_DIR)/platform/portable/fnsvc.c \
 	$(SRC_DIR)/platform/portable/fnsvc_disk_inspect.c \
 	$(SRC_DIR)/platform/linux/fnctl.c \
@@ -150,7 +151,7 @@ endif
 # segment, which is what puts them in its bank in the banked build.
 ifneq ($(filter $(TARGET),atari c64),)
 COMPACT_SETUP_OBJS := $(addprefix $(OBJ_DIR)/nio-lib/,fn_wifi.o fn_wifi_adapter.o fn_fuji_info.o)
-COMPACT_BROWSE_OBJS := $(addprefix $(OBJ_DIR)/nio-lib/,fn_file_common.o)
+COMPACT_BROWSE_OBJS := $(addprefix $(OBJ_DIR)/nio-lib/,fn_file_copy.o fn_file_common.o)
 # Used from more than one place, so they stay in memory that no bank switch hides.
 COMPACT_SHARED_OBJS := $(addprefix $(OBJ_DIR)/nio-lib/,fn_appstore_common.o fn_appstore_read.o \
 	fn_appstore_write.o fn_appstore_delete.o fn_slot_catalog_common.o fn_slot_catalog_get.o \

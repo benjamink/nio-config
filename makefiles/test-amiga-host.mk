@@ -37,7 +37,8 @@ AMIGA_HOST_SRCS := \
 PORTABLE_HOST_SRCS := \
 	src/platform/portable/config_nio_state.c \
 	src/platform/portable/config_nio_store.c \
-	src/platform/portable/config_nio_tables.c
+	src/platform/portable/config_nio_tables.c \
+	src/platform/portable/config_nio_copy.c
 TEST_SUPPORT_SRCS := tests/amiga/run_tests.c tests/amiga/fake_nio.c
 TEST_SRCS := $(filter-out tests/amiga/test_fnsvc_wire.c,$(wildcard tests/amiga/test_*.c))
 WIRE_TEST := $(TEST_DIR)/test_fnsvc_wire
@@ -52,7 +53,7 @@ $(TEST_BIN): $(TEST_SUPPORT_SRCS) $(TEST_SRCS) $(AMIGA_HOST_SRCS) $(PORTABLE_HOS
 		makefiles/test-amiga-host.mk | $(TEST_DIR)
 	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(WIRE_TEST): tests/amiga/test_fnsvc_wire.c src/platform/portable/fnsvc.c src/platform/portable/fnsvc_disk_inspect.c include/common/fnsvc.h include/common/fnctl.h | $(TEST_DIR)
+$(WIRE_TEST): tests/amiga/test_fnsvc_wire.c src/platform/portable/fnsvc.c src/platform/portable/fnsvc_disk_inspect.c src/platform/portable/config_nio_copy.c include/common/fnsvc.h include/common/fnctl.h | $(TEST_DIR)
 	$(HOSTCC) $(TEST_CFLAGS) -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ $(filter %.c,$^)
 
 $(TEST_DIR):
