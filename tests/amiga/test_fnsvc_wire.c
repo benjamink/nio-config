@@ -14,14 +14,16 @@ static uint8_t received_flags;
 static char received_name[221];
 static unsigned calls;
 static uint8_t last_request[64];
+static uint16_t last_request_len;
 
 uint16_t fnctl_last_dos_error(void) { return 0; }
 int fnctl_nio_call(uint8_t device, uint8_t command, const void *request,
                    uint16_t request_len, void *response, uint16_t capacity,
                    uint8_t *status, uint16_t *response_len)
 {
+  last_request_len = request_len;
   memcpy(last_request, request, request_len < sizeof(last_request) ? request_len : sizeof(last_request));
-  assert(device == 0xfe && command == command_expected && capacity >= reply_len);
+  assert(device == (command == 0x0f ? 0xfc : 0xfe) && command == command_expected && capacity >= reply_len);
   memcpy(response, reply, reply_len);
   *response_len = reply_len;
   *status = 0;
@@ -60,6 +62,27 @@ static void directory_reply(uint8_t entry_flags)
   calls = 0;
 }
 
+static void test_inspect(void)
+{
+  static const uint8_t request[] = { 1, 0, 0, 0, 0, 4, 0, 5, 0, 's', 'd', '0', ':', '/' };
+  static const uint8_t answer[] = { 1, 3, 0x00, 0x02, 0x40, 0x42, 0x0f, 0x00, 4, 0, 'D', 'O', 'S', 1 };
+  char uri[FNSVC_MAX_URI + 2];
+  fnsvc_disk_inspection_t in;
+
+  command_expected = 0x0f;
+  memcpy(reply, answer, sizeof(answer)); reply_len = sizeof(answer);
+  assert(fnsvc_disk_inspect("sd0:/", &in));
+  assert(last_request_len == sizeof(request) && !memcmp(last_request, request, sizeof(request)));
+  assert(in.sector_size == 512 && in.sector_count == 1000000UL && in.boot_len == 4);
+  assert(!memcmp(in.boot, "DOS\1", 4));
+  reply_len--;                                      /* shorter than it says */
+  assert(!fnsvc_disk_inspect("sd0:/", &in));
+  reply[8] = 5; reply_len = sizeof(answer);         /* more boot bytes than asked for */
+  assert(!fnsvc_disk_inspect("sd0:/", &in));
+  memset(uri, 'x', sizeof(uri)); uri[FNSVC_MAX_URI + 1] = 0;
+  assert(!fnsvc_disk_inspect(uri, &in) && !fnsvc_disk_inspect("", &in));
+}
+
 int main(void)
 {
   uint32_t total;
@@ -94,6 +117,7 @@ int main(void)
   directory_reply(0x80);
   assert(fnsvc_list_directory("sd0:/", record, NULL));
   assert(calls == 1 && received_flags == 0); /* legacy boolean contract */
+  test_inspect();
   puts("Amiga FileService wire tests passed");
   return 0;
 }

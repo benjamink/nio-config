@@ -43,8 +43,8 @@ D1-D8 in the app are devices 8-15. DiskDevice slot 1 is device 8.
 
 The program loads at `$0801` with cc65's usual BASIC stub, and the startup code banks BASIC
 out, which leaves up to `$CFFF`. The stack takes the top 2 KB, so code, data and buffers have
-`$0801` to `$C7FF`, about 49 KB. They end at `$BC9E` (the file is about 40 KB; the buffers
-that nothing clears follow it in memory), which leaves 2,913 bytes
+`$0801` to `$C7FF`, about 49 KB. They end at `$AD74` (the file is about 36 KB; the buffers
+that nothing clears follow it in memory), which leaves 6,795 bytes
 (`makefiles/cc65-c64-nio.cfg`, and `build/c64/bin/config-nio.map`). The build prints that
 figure and refuses a program with less than 512 bytes left (`scripts/check_c64_layout.py`),
 so growth is noticed before the linker fails. The app's assembly passes arguments in zero

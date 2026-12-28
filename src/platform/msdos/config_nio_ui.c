@@ -142,21 +142,6 @@ static int dos_key_is_escape(int key)
          key == ALT_ESC;
 }
 
-static void dos_print_clip(const char *s, uint8_t width)
-{
-  uint8_t n;
-
-  n = 0;
-  while (s && *s && n < width) {
-    putchar(*s++);
-    n++;
-  }
-  while (n < width) {
-    putchar(' ');
-    n++;
-  }
-}
-
 static void dos_curses_print_clip(WINDOW *win, const char *s, int width)
 {
   int n;
@@ -2317,120 +2302,14 @@ static void dos_edit_slot(config_nio_state_t *state)
   }
 }
 
-void config_nio_ui_clear(void)
-{
-  uint8_t i;
-
-  for (i = 0; i < 25; i++)
-    fputs("\n", stdout);
-}
-
-void config_nio_ui_header(const char *title, const char *hint)
-{
-  fputs("+--------------------------------------------------------------------------+\n", stdout);
-  fputs("| ", stdout);
-  dos_print_clip(title ? title : "", 72);
-  fputs(" |\n", stdout);
-  fputs("+--------------------------------------------------------------------------+\n", stdout);
-  if (hint && *hint) {
-    fputs(hint, stdout);
-    fputs("\n\n", stdout);
-  }
-}
-
-void config_nio_ui_status(const char *status)
-{
-  fputs("\n[", stdout);
-  fputs(status ? status : "", stdout);
-  fputs("]\n", stdout);
-}
-
 void config_nio_ui_pause(void)
 {
   (void) getch();
 }
 
-int config_nio_ui_get_key(void)
-{
-  return getch();
-}
-
-int config_nio_ui_prompt(const char *label, char *buf, uint16_t cap)
-{
-  char *p;
-
-  if (!buf || cap == 0)
-    return 0;
-  fputs(label ? label : "?", stdout);
-  fputs(": ", stdout);
-  fflush(stdout);
-  if (!fgets(buf, cap, stdin)) {
-    buf[0] = 0;
-    return 0;
-  }
-  p = strchr(buf, '\n');
-  if (p)
-    *p = 0;
-  p = strchr(buf, '\r');
-  if (p)
-    *p = 0;
-  return 1;
-}
-
-void config_nio_ui_putc(char c)
-{
-  putchar(c);
-}
-
-void config_nio_ui_print(const char *s)
-{
-  fputs(s ? s : "", stdout);
-}
-
 void config_nio_ui_println(const char *s)
 {
-  config_nio_ui_print(s);
-  putchar('\n');
-}
-
-void config_nio_ui_print_uint(unsigned value)
-{
-  printf("%u", value);
-}
-
-void config_nio_ui_print_ulong(unsigned long value)
-{
-  printf("%lu", value);
-}
-
-void config_nio_ui_print_padded(const char *s, uint8_t width)
-{
-  uint8_t n;
-
-  n = 0;
-  while (s && *s && n < width) {
-    putchar(*s++);
-    n++;
-  }
-  while (n < width) {
-    putchar(' ');
-    n++;
-  }
-}
-
-const char *config_nio_ui_platform_name(void)
-{
-  return "MS-DOS";
-}
-
-uint8_t config_nio_ui_screen_width(void)
-{
-  return 80;
-}
-
-uint8_t config_nio_ui_screen_height(void)
-{
-  return 25;
+  puts(s ? s : "");
 }
 
 void config_nio_ui_drive_label(uint8_t unit, char *buf, uint8_t cap)
@@ -2446,19 +2325,13 @@ void config_nio_ui_drive_label(uint8_t unit, char *buf, uint8_t cap)
     sprintf(buf, "unit%u", (unsigned) unit);
 }
 
-int config_nio_ui_show_mappings(config_nio_state_t *state)
-{
-  (void) state;
-  return 0;
-}
-
-int config_nio_ui_run(config_nio_state_t *state)
+void config_nio_run(config_nio_state_t *state)
 {
   int key;
   int running;
 
   if (!state)
-    return 1;
+    return;
 
   if (dos_selected_host >= state->host_count)
     dos_selected_host = 0;
@@ -2485,7 +2358,7 @@ int config_nio_ui_run(config_nio_state_t *state)
   if (!dos_main_win || !dos_side_win || !dos_status_win) {
     dos_curses_stop();
     config_nio_set_status(state, "Unable to create curses windows");
-    return 1;
+    return;
   }
 
   running = 1;
@@ -2501,5 +2374,4 @@ int config_nio_ui_run(config_nio_state_t *state)
   }
 
   dos_curses_stop();
-  return 1;
 }

@@ -52,7 +52,7 @@ $(TEST_BIN): $(TEST_SUPPORT_SRCS) $(TEST_SRCS) $(AMIGA_HOST_SRCS) $(PORTABLE_HOS
 		makefiles/test-amiga-host.mk | $(TEST_DIR)
 	$(HOSTCC) $(TEST_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(WIRE_TEST): tests/amiga/test_fnsvc_wire.c src/platform/portable/fnsvc.c include/common/fnsvc.h include/common/fnctl.h | $(TEST_DIR)
+$(WIRE_TEST): tests/amiga/test_fnsvc_wire.c src/platform/portable/fnsvc.c src/platform/portable/fnsvc_disk_inspect.c include/common/fnsvc.h include/common/fnctl.h | $(TEST_DIR)
 	$(HOSTCC) $(TEST_CFLAGS) -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ $(filter %.c,$^)
 
 $(TEST_DIR):

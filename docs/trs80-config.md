@@ -77,6 +77,8 @@ uninitialised data from the file and fails the build if the image would leave le
 down from D000h into the top of the uninitialised data. LS-DOS enters at
 SP near 02DCh; `crt0.asm` moves the stack to D000h. Interrupts are off while a request is in flight.
 
+To fit, the build uses z88dk's `-O3` peephole rules.
+
 ## z88dk pitfalls (found the hard way)
 
 - `-O0` fixes nothing and makes the image 44 KB. Do not use it.
