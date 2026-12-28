@@ -102,6 +102,11 @@ endif
 ifeq ($(TARGET),c64)
 CONFIG_NIO_SRCS := $(filter-out $(SRC_DIR)/main.c,$(CONFIG_NIO_SRCS))
 endif
+# MS-DOS has its own curses front end (config_nio_run in its config_nio_ui.c); it takes the
+# portable state, store and service code, not the portable text screens.
+ifeq ($(TARGET),msdos)
+CONFIG_NIO_SRCS := $(filter-out $(SRC_DIR)/platform/portable/config_nio_ui.c $(SRC_DIR)/platform/portable/config_nio_browse.c,$(CONFIG_NIO_SRCS))
+endif
 # Both BBC targets use the smaller assembly mapping-mount wrapper.  Master
 # shares the same BBC state API; its XRAM table selection does not change this
 # wrapper's interface or storage requirements.
