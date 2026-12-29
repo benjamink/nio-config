@@ -18,7 +18,9 @@ typedef enum {
   AMIGA_KEY_NEXT_PAGE,
   AMIGA_KEY_PREV_PAGE,
   AMIGA_KEY_LEFT,
-  AMIGA_KEY_RIGHT
+  AMIGA_KEY_RIGHT,
+  AMIGA_KEY_COPY,     /* C */
+  AMIGA_KEY_PASTE     /* P */
 } amiga_key_t;
 
 amiga_key_t amiga_key_from_raw(uint16_t code, uint16_t qualifier);

@@ -24,7 +24,7 @@ to D1-D8, press OPTION, and the Atari restarts with those drives mounted.
 | Tab | What it does |
 |-----|--------------|
 | Hosts | Up to 8 filesystems (`sd0:/`, `host:/`, `tnfs://server/path`, `http://...`). RET browses, A adds, E edits, D deletes. |
-| Browse | The chosen host's directory, one page of 18 entries at a time. Up/down move the cursor and carry on into the next or previous page at the edges; left/right (or `b`/SPACE) change page, and left on the first page goes up a level (so does BS). RET enters a directory or assigns the image under the cursor: 1-8 picks the drive, R toggles write protect. `R` makes the FujiNet read the folder again. Opened from the Drives tab, the chosen image goes straight to that drive. |
+| Browse | The chosen host's directory, one page of 18 entries at a time. Up/down move the cursor and carry on into the next or previous page at the edges; left/right (or `b`/SPACE) change page, and left on the first page goes up a level (so does BS). RET enters a directory or assigns the image under the cursor: 1-8 picks the drive, R toggles write protect. `R` makes the FujiNet read the folder again. Opened from the Drives tab, the chosen image goes straight to that drive. C and P copy a file (below). |
 | Drives | D1-D8 with their images. RET picks an image for the selected drive, X ejects, R toggles write protect. |
 | Setup | Wi-Fi state, IP/gateway/DNS, MAC and firmware. RET scans for networks (or types an SSID) and attempts to join. The FujiNet saves new credentials only after connecting; if the attempt fails it retains the previous configuration and tries to reconnect it. The screen reports the result so the details can be retried. |
 
@@ -54,6 +54,18 @@ colour bars on a plain ANTIC mode 2 screen. A vertical-blank handler restarts
 the row count every frame so a lost interrupt cannot leave the colours out of
 step. The OS attract-mode colour shift and dimming mask apply to every row;
 pressing a key restores the normal colours.
+
+## Copying a file
+
+In Browse, press C on a file, go to any host and folder, and press P to copy it there
+under the same name. While a file is marked, the key-hint line shows its name; ESC in
+Browse forgets it. Folders cannot be copied.
+
+The FujiNet does the copying, so it works between any two hosts it can reach. The status
+line shows how far it has got, and ESC stops it, removing the incomplete file. If the file
+already exists you are asked before it is replaced. The mark is kept if you say no, or if
+the copy fails, so P can be tried again. The firmware must support file copying; older
+firmware is reported as needing an update.
 
 ## Booting
 
@@ -145,24 +157,24 @@ does not use `fnsvc`, `fnctl` or conio.
   `$BC00`. The banked layout splits resident code around the bank window. The
   loaded part (not the BSS) must also end below the boot bitmap at `$A000`.
 * cc65's extra inlining (`-Oi`) is left off, and `makefiles/build.mk` compiles the
-  library's Wi-Fi, adapter, firmware-info, app-store, slot and disk-mount calls itself
-  the same way; together that is about 3 KB less code than with it.
+  library's Wi-Fi, adapter, firmware-info, file-copy, app-store, slot and disk-mount
+  calls itself the same way; together that is about 4 KB less code than with it.
 * The first load chunk (`atari_basicoff.s`) switches the BASIC ROM off with
   PORTB and moves `MEMTOP` to `$BC00`, so the program may load into the RAM
   under BASIC and cc65's C stack (set from `MEMTOP`) lands at the top of RAM.
   Without it a disk boot with BASIC in would put the stack inside the program.
   XL/XE only.
-* The OS screen is not used. The display list lives at `$0600`; the 960 byte
-  screen is in BSS, placed so that no row crosses a 4K boundary (ANTIC wraps a
-  line inside its 4K block).
+* The OS screen is not used. The display list lives at `$0600`. One of the two
+  960 byte screens is in BSS, placed so that no row crosses a 4K boundary (ANTIC
+  wraps a line inside its 4K block); the other is at `$BC40-$BFFF`.
 * The OS screen is rebuilt at `$BC40` on RESET, so the program stops at `$BC00`
-  (C stack below it). The first chunk also sets `BASICF` (BASIC stays off across
+  (C stack below it); only the app's second screen, redrawn at start, is above it. The first chunk also sets `BASICF` (BASIC stays off across
   RESET) and points `DOSVEC` at the program start, so RESET restarts the app.
 * URIs may be 196 characters (host + path + name); a saved host 100. The buffers
   that hold them are shared by design; compact_app.c lists who may use each.
 * Saved hosts live packed in one 1200 byte pool (up to 24); a drive keeps only
   the last 100 characters of its URI for display and the catalogue holds the
-  rest. Two 1000 byte screens make up the double buffer.
+  rest. The file marked for copying has its own URI buffer.
 * One 512 byte buffer serves the app store, slot catalogue and directory pages;
   host text and Wi-Fi scan results borrow the directory page buffer.
 * URI composition is in `compact_compose.s`, with zero-page arguments to avoid

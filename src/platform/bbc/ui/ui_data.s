@@ -18,6 +18,7 @@
         .export browse_draw_state_ptr, browse_row_index
         .export fetch_start, next_start, more, remaining, browse_path_low
         .export browse_saved_key, browse_old_selection, browse_marker_char
+        .export compose_leaf
         .export entry_tmp, browse_path_ptr
         .export assign_state_ptr, slot_out_ptr, prompt_slot
         .export saved_slot_start, clear_row, assign_row_index, key_value
@@ -107,6 +108,7 @@ browse_path_low:.res 1
 browse_saved_key: .res 1
 browse_old_selection: .res 1
 browse_marker_char: .res 1
+compose_leaf:   .res 2
 entry_tmp:      .res 32
 browse_path_ptr:.res 1
 

@@ -24,5 +24,7 @@ void input_settle(void);
 void input_set_idle(void (*fn)(void), uint16_t delay, uint8_t step);
 /* Block for a key press: keyboard or joystick in port 2. */
 uint8_t input_key(void);
+/* Without waiting: 1 if RUN/STOP or the left arrow has been typed.  Takes one typed key. */
+uint8_t input_cancelled(void);
 
 #endif

@@ -34,6 +34,15 @@ unsigned fake_dir_pages_calls(void);
 unsigned fake_dir_pages_refreshes(void);
 unsigned fake_dir_list_calls(void);
 
+/* fnsvc_copy_step() copies between the folders of fake_dir_put (file URIs
+ * are folder URI + name), FAKE_COPY_STEP bytes per step. */
+#define FAKE_COPY_STEP 4096UL
+void fake_copy_unsupported(void);            /* old firmware */
+void fake_copy_fail_at(uint32_t offset);     /* that step answers I/O error */
+unsigned fake_copy_aborts(void);
+/* Size of `name` in folder `uri`, or -1 when absent. */
+long fake_dir_file_size(const char *uri, const char *name);
+
 /* Wi-Fi service.  Reset leaves a connected ESP32-style adapter on "home"
  * with a stored passphrase and no scan results; FujiDevice reports firmware
  * "0.1.1" and profile "S3 + FujiBus over GPIO (e.g. RS232)". */

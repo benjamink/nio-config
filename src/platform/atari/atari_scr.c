@@ -29,9 +29,12 @@ volatile uint8_t scr_swap;      /* set by scr_present, cleared by the vblank han
 
 /* ANTIC wraps a line's 40 bytes inside a 4K block, so no row may straddle a
  * 4K boundary: each buffer's rows start at its `base`, nudged by up to one row
- * to line the boundary up between two rows. */
+ * to line the boundary up between two rows.  One buffer is in BSS; the other is
+ * above MEMTOP, where the OS screen this program never uses would be (only
+ * RESET rebuilds that, and the app then starts again). */
 #define BUF_SIZE (SCR_ROWS * SCR_COLS)
-static uint8_t buf_raw[2][BUF_SIZE + SCR_COLS];
+#define HIGH_SCREEN 0xBC40      /* to $BFFF: within one 4K block */
+static uint8_t buf_raw[BUF_SIZE + SCR_COLS];
 static uint8_t *base[2];
 static uint8_t tbl_lo[2][SCR_ROWS];
 static uint8_t tbl_hi[2][SCR_ROWS];
@@ -69,7 +72,7 @@ void scr_init(void)
     uint16_t raw;
     uint16_t edge;
 
-    raw = (uint16_t) buf_raw[b];
+    raw = b ? HIGH_SCREEN : (uint16_t) buf_raw;
     edge = (uint16_t) ((raw + BUF_SIZE) & 0xF000);
     if (edge > raw)
       raw = (uint16_t) (edge - SCR_COLS * ((uint16_t) (edge - raw) / SCR_COLS));

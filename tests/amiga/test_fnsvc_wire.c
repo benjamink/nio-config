@@ -6,6 +6,7 @@
 #include <string.h>
 #include "fnctl.h"
 #include "fnsvc.h"
+#include "config_nio.h"
 
 static uint8_t reply[1024];
 static uint16_t reply_len;
@@ -16,6 +17,13 @@ static unsigned calls;
 static uint8_t last_request[64];
 static uint16_t last_request_len;
 
+/* CopyFile: the replies to give, in turn. */
+typedef struct { uint8_t status; uint8_t flags; uint32_t next; uint32_t total; } copy_reply_t;
+static const copy_reply_t *copy_replies;
+static unsigned copy_calls;
+static unsigned cancel_at;
+static uint32_t seen_copied, seen_total;
+
 uint16_t fnctl_last_dos_error(void) { return 0; }
 int fnctl_nio_call(uint8_t device, uint8_t command, const void *request,
                    uint16_t request_len, void *response, uint16_t capacity,
@@ -24,6 +32,18 @@ int fnctl_nio_call(uint8_t device, uint8_t command, const void *request,
   last_request_len = request_len;
   memcpy(last_request, request, request_len < sizeof(last_request) ? request_len : sizeof(last_request));
   assert(device == (command == 0x0f ? 0xfc : 0xfe) && command == command_expected && capacity >= reply_len);
+  if (command == 8) {
+    const copy_reply_t *r = &copy_replies[copy_calls++];
+    memset(reply, 0, 12);
+    reply[0] = 1; reply[1] = r->flags;
+    reply[4] = (uint8_t) r->next; reply[5] = (uint8_t) (r->next >> 8); reply[6] = (uint8_t) (r->next >> 16);
+    reply[8] = (uint8_t) r->total; reply[9] = (uint8_t) (r->total >> 8); reply[10] = (uint8_t) (r->total >> 16);
+    reply_len = r->status ? 0 : 12;
+    memcpy(response, reply, reply_len);
+    *response_len = reply_len;
+    *status = r->status;
+    return 1;
+  }
   memcpy(response, reply, reply_len);
   *response_len = reply_len;
   *status = 0;
@@ -60,6 +80,58 @@ static void directory_reply(uint8_t entry_flags)
   reply_len = 29;
   command_expected = 2;
   calls = 0;
+}
+
+static int on_progress(uint32_t copied, uint32_t total, void *ctx)
+{
+  (void) ctx;
+  seen_copied = copied; seen_total = total;
+  return cancel_at && copied >= cancel_at;
+}
+
+static uint8_t run_copy(const copy_reply_t *replies, uint8_t overwrite)
+{
+  copy_replies = replies; copy_calls = 0; command_expected = 8; reply_len = 0;
+  seen_copied = seen_total = 0;
+  return config_nio_copy_file("sd0:/a", "tnfs://h/", overwrite, on_progress, NULL);
+}
+
+static void test_copy(void)
+{
+  static const uint8_t request[] = {
+    1, 6, 0, 's', 'd', '0', ':', '/', 'a', 9, 0, 't', 'n', 'f', 's', ':', '/', '/', 'h', '/',
+    0x78, 0x56, 0x34, 0x12, 0, 0, 1 };
+  static const copy_reply_t two_steps[] = { { 0, 0, 70000, 100000 }, { 0, 1, 100000, 100000 } };
+  static const copy_reply_t exists[] = { { 0, 2, 0, 0 } };
+  static const copy_reply_t old[] = { { 8, 0, 0, 0 } };
+  static const copy_reply_t refused[] = { { 2, 0, 0, 0 } };
+  static const copy_reply_t mounted[] = { { 3, 0, 0, 0 } };
+  static const copy_reply_t broken[] = { { 0, 0, 500, 900 }, { 5, 0, 0, 0 } };
+  static const copy_reply_t stalled[] = { { 0, 0, 500, 900 }, { 0, 0, 500, 900 }, { 0, 0, 0, 0 } };
+  fnsvc_copy_t step;
+
+  copy_replies = two_steps; copy_calls = 0; command_expected = 8; reply_len = 0;
+  assert(fnsvc_copy_step("sd0:/a", "tnfs://h/", 0x12345678UL, FNSVC_COPY_OVERWRITE, &step));
+  assert(last_request_len == sizeof(request) && !memcmp(last_request, request, sizeof(request)));
+  assert(step.flags == 0 && step.next_offset == 70000 && step.total == 100000);
+  assert(!fnsvc_copy_step("", "tnfs://h/", 0, 0, &step));
+  assert(fnsvc_last_error() == FNSVC_ERR_INVALID_ARG);
+
+  assert(run_copy(two_steps, 0) == CONFIG_NIO_COPY_OK && copy_calls == 2);
+  assert(seen_copied == 70000 && seen_total == 100000);
+  assert(last_request[20] == 0x70 && last_request[21] == 0x11 && last_request[22] == 1); /* 70000 */
+  assert(run_copy(exists, 0) == CONFIG_NIO_COPY_EXISTS && copy_calls == 1);
+  assert(run_copy(old, 0) == CONFIG_NIO_COPY_UNSUPPORTED);
+  assert(run_copy(refused, 0) == CONFIG_NIO_COPY_REFUSED);
+  assert(run_copy(mounted, 0) == CONFIG_NIO_COPY_BUSY && copy_calls == 1);
+  assert(run_copy(broken, 0) == CONFIG_NIO_COPY_FAILED && copy_calls == 2);
+  /* No progress, or the user gives up: the partial file is taken away. */
+  assert(run_copy(stalled, 0) == CONFIG_NIO_COPY_FAILED && copy_calls == 3);
+  assert(last_request[last_request_len - 1] == FNSVC_COPY_ABORT);
+  cancel_at = 1;
+  assert(run_copy(two_steps, 1) == CONFIG_NIO_COPY_CANCELLED && copy_calls == 2);
+  assert(last_request[last_request_len - 1] == FNSVC_COPY_ABORT);
+  cancel_at = 0;
 }
 
 static void test_inspect(void)
@@ -117,6 +189,7 @@ int main(void)
   directory_reply(0x80);
   assert(fnsvc_list_directory("sd0:/", record, NULL));
   assert(calls == 1 && received_flags == 0); /* legacy boolean contract */
+  test_copy();
   test_inspect();
   puts("Amiga FileService wire tests passed");
   return 0;

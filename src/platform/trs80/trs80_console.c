@@ -8,6 +8,7 @@ extern void con_rle_raw(void);
 extern const char *con_cmdp;
 extern uint8_t dos_drive_enabled_raw(void);
 extern void dos_exec_raw(void);
+extern int con_break_raw(void);
 
 void con_fill(uint8_t row, uint8_t col, uint8_t n, char c)
 {
@@ -67,4 +68,9 @@ void dos_exec(const char *cmd)
 {
     con_cmdp = cmd;
     dos_exec_raw();
+}
+
+int con_break(void)
+{
+    return con_break_raw();
 }

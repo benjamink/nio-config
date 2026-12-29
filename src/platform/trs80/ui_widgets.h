@@ -32,10 +32,14 @@ int list_key_draw(list_t *l, int key);
 
 /* ---- text field ---- */
 /* Edits buf (room for max+1 bytes) at row/col, shown through a `width` window that scrolls to
- * the end. ENTER accepts (returns 1); BREAK restores the original text and returns 0.
+ * the end. ENTER accepts (returns 1); BREAK returns 0 and leaves buf half-edited, for the caller to discard.
  * Left (Backspace) deletes the last character; SHIFT+Left clears the field. Printable ASCII
  * is inserted at the end. max must be <= 255. */
 int field_edit(char *buf, uint8_t max, uint8_t row, uint8_t col, uint8_t width);
+
+/* One line of scratch text, shared with the screens to save memory: the widgets build each row here, and a
+ * list item function may return its text in it. */
+extern char ui_line[];
 
 /* ---- tabs and messages ---- */
 /* Draws the tab names on `row` and a block-graphics rule on row+1, open under the active tab. */

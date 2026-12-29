@@ -36,6 +36,7 @@ void core_drive_tail(uint8_t unit, const char *uri, uint16_t len)
 static uint8_t iobuf[512];
 static fn_appstore_io_t app_io = { iobuf, sizeof(iobuf) };
 static fn_slot_catalog_io_t slot_io = { iobuf, sizeof(iobuf) };
+fn_file_io_t core_file_io = { iobuf, sizeof(iobuf) };
 uint8_t core_error;
 static uint8_t list_error;
 static uint8_t mount_error;
@@ -347,7 +348,6 @@ static void pc_write(uint16_t off, const uint8_t *p, uint16_t len)
 }
 #pragma code-name(pop)
 #endif
-static fn_file_io_t file_io = { iobuf, sizeof(iobuf) };
 static fn_list_pages_req_t rq = { 0, CORE_PROTO_PAGE, LIST_BUDGET, LISTING_FLAGS, CORE_NAME_MAX, 0 };
 
 #pragma code-name(push, "TAB_BROWSE")
@@ -450,7 +450,7 @@ static uint8_t fetch(const char *uri, const char *filter, uint16_t page, uint8_t
   rq.max_name = CORE_NAME_MAX;
 #endif
   rq.filter = filter;
-  res = fn_file_list_pages(&file_io, uri, &rq, &r);
+  res = fn_file_list_pages(&core_file_io, uri, &rq, &r);
   if (res != FN_OK) {
     list_error = res;
     return 0;
@@ -594,7 +594,7 @@ uint8_t core_full_name(const char *uri, const char *filter, uint16_t index, char
   rq.flags = LISTING_FLAGS;
   rq.max_name = 0;
   rq.filter = filter;
-  res = fn_file_list_pages(&file_io, uri, &rq, &r);
+  res = fn_file_list_pages(&core_file_io, uri, &rq, &r);
   rq.page_size = CORE_PROTO_PAGE;       /* back to what fetch() asks for */
   rq.max_name = CORE_NAME_MAX;
   rq.filter = 0;

@@ -18,7 +18,7 @@ import time
 import unittest
 from pathlib import Path
 
-from common import REPO, XEX, need_emulator
+from common import REPO, XEX, enter, need_emulator
 
 ROOT = REPO.parents[1]
 PICOBOOT = ROOT / "repos/MyPicoDOS/picobootcode-dd.bin"
@@ -421,6 +421,73 @@ class BootTests(unittest.TestCase):
 
     def test_wifi_join_failure_restores_previous_network_64k(self):
         self.check_wifi_join_failure_restores_previous_network(64)
+
+    def check_copy_and_cancel(self, ram_kb):
+        """Mark, paste and compare a file, then cancel a long copy with ESC: the
+        FujiNet does the copying, so only the real firmware shows both ends."""
+        atr = make_selecting_atr(self.tmp.name)
+        evidence = Path(self.tmp.name) / ("copy-evidence-%d" % ram_kb)
+        # longer than a listing page keeps, so the whole name has to be fetched
+        name = "a_file_name_longer_than_thirty_one_characters.atr"
+        source = Path(self.tmp.name) / name
+        source.write_bytes(os.urandom(200_000))
+        keep = Path(self.tmp.name) / "keep.atr"
+        keep.write_bytes(b"fixture")
+
+        def scenario(v):
+            root = evidence / "netsio/fujinet-data"
+            with open(root / "from/big.bin", "wb") as big:
+                big.truncate(20 << 20)          # sparse; hundreds of copy steps
+
+            def up_and_into(folder):
+                v.key("BACKSPACE")
+                end = time.monotonic() + 30
+                while v.screen()[2].strip() != "host:/" and time.monotonic() < end:
+                    time.sleep(.3)
+                enter(v, folder)
+
+            def mark(entry):
+                v.select(entry)
+                v.key("C")
+                v.wait_for("Marked", row=23, timeout=30)
+
+            v.wait_for("Hosts", row=1, timeout=240)
+            self.assertEqual(bool(v.bridge.peek(0xD301, 1)[0] & 0x10), ram_kb == 64,
+                             "the selector loaded the other build")
+            v.key("A"); v.type("host:/"); v.key("RETURN")
+            v.wait_for("host:/", row=2, timeout=20)
+            v.key("RETURN"); v.wait_for("from", timeout=30)
+            enter(v, "from")
+            mark("a_file_name")
+            up_and_into("to")
+            v.key("P")
+            v.wait_for("File copied", row=23, timeout=120)
+            self.assertEqual((root / "to" / name).read_bytes(), source.read_bytes())
+
+            up_and_into("from")
+            mark("big.bin")
+            up_and_into("to")
+            partial = root / "to/big.bin"
+            v.key("P")
+            end = time.monotonic() + 60
+            while not (partial.exists() and partial.stat().st_size):
+                self.assertLess(time.monotonic(), end, "the copy never started")
+                time.sleep(.05)
+            v.key("ESC")
+            v.wait_for("Copy cancelled", row=23, timeout=60)
+            self.assertFalse(partial.exists(), "the incomplete file was left behind")
+            self.assertIn("P Paste", v.screen()[22])
+            self.assertEqual((root / "from/big.bin").stat().st_size, 20 << 20)
+
+        boot(atr, scenario, ram_kb=ram_kb, out=evidence,
+             xex=BANKED_XEX if ram_kb != 64 else XEX,
+             data=[("from/" + name, source), ("to/keep.atr", keep)])
+
+    def test_copy_and_cancel_64k(self):
+        self.check_copy_and_cancel(64)
+
+    def test_copy_and_cancel_banked(self):
+        self.check_copy_and_cancel(128)
 
     def option_boot(self, program, expect, atr=None, ram_kb=None, xex=None):
         """Assign `program` (a boot ATR or an XEX) to D1 from the Browse tab,

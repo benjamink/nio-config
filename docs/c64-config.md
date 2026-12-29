@@ -18,9 +18,14 @@ Run it from the boot disk with `LOAD"*",8,1` and `RUN`.
 | F3 or HOME | Change tab |
 | F5 | Run the FujiNet demo from the boot disk |
 | F7 or H | Help |
-| RUN/STOP or the left-arrow key | Cancel |
+| RUN/STOP or the left-arrow key | Cancel; in Browse, forget a marked file |
 | DEL | Up a level, and erase when editing |
 | C= and @ | Underscore, in a URI |
+| C | In Browse, mark the file to copy |
+| P | In Browse, copy the marked file into this folder |
+
+Copying works as [on the Atari](atari-config.md#copying-a-file), with RUN/STOP or the
+left-arrow key in place of ESC.
 
 ## Screen
 
@@ -43,8 +48,8 @@ D1-D8 in the app are devices 8-15. DiskDevice slot 1 is device 8.
 
 The program loads at `$0801` with cc65's usual BASIC stub, and the startup code banks BASIC
 out, which leaves up to `$CFFF`. The stack takes the top 2 KB, so code, data and buffers have
-`$0801` to `$C7FF`, about 49 KB. They end at `$AD74` (the file is about 36 KB; the buffers
-that nothing clears follow it in memory), which leaves 6,795 bytes
+`$0801` to `$C7FF`, about 49 KB. They end at `$B688` (the file is about 38 KB; the buffers
+that nothing clears follow it in memory), which leaves 4,471 bytes
 (`makefiles/cc65-c64-nio.cfg`, and `build/c64/bin/config-nio.map`). The build prints that
 figure and refuses a program with less than 512 bytes left (`scripts/check_c64_layout.py`),
 so growth is noticed before the linker fails. The app's assembly passes arguments in zero

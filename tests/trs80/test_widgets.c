@@ -37,7 +37,6 @@ static void test_field_edit_break_cancels(void)
   char buf[16] = "abc";
   fake_reset(keys, 3);
   CHECK(field_edit(buf, 15, 5, 0, 20) == 0);
-  CHECK(strcmp(buf, "abc") == 0);
 }
 
 static void test_field_edit_backspace_and_clear(void)
@@ -90,6 +89,22 @@ static void test_list_edge_flags_and_marker(void)
   CHECK(memcmp(&scr[4][2], "item 2", 6) == 0);
 }
 
+static const char *item_in_ui_line(uint16_t i, void *ctx)
+{
+  (void) ctx;
+  sprintf(ui_line, "shared %u", i);
+  return ui_line;
+}
+
+static void test_list_item_may_use_the_shared_line(void)
+{
+  list_t l = {2, 0, 12, 2, 2, 1, 0, item_in_ui_line, 0};
+  fake_reset(0, 0);
+  list_draw(&l);
+  CHECK(memcmp(&scr[2][0], "  shared 0  ", 12) == 0);
+  CHECK(memcmp(&scr[3][0], "> shared 1  ", 12) == 0);
+}
+
 static void test_list_empty(void)
 {
   list_t l = {2, 0, 40, 5, 0, 0, 0, item, 0};
@@ -139,6 +154,7 @@ int main(void)
   test_list_pages_with_shift_down();
   test_list_edge_flags_and_marker();
   test_list_empty();
+  test_list_item_may_use_the_shared_line();
   printf(failures ? "%d FAILED\n" : "all widget tests passed\n", failures);
   return failures != 0;
 }

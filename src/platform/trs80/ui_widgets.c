@@ -5,7 +5,8 @@
 
 #include <string.h>
 
-static char linebuf[CON_COLS + 1];
+char ui_line[CON_COLS + 1];
+#define linebuf ui_line
 
 static void list_scroll(list_t *l)
 {
@@ -18,19 +19,23 @@ static void list_scroll(list_t *l)
 /* One list row as a single padded string: a row costs `width` console calls, not about twice that. */
 void list_draw_row(const list_t *l, uint8_t r)
 {
-  uint8_t n = 0;
-  uint16_t idx = l->top + r;
-  const char *s;
+  static uint8_t n, len;
+  static uint16_t idx;
+  static const char *s;
 
   if (r >= l->height)
     return;
+  n = 0;
+  idx = l->top + r;
   if (idx < l->count) {
-    linebuf[n++] = (idx == l->sel) ? (l->inactive ? '-' : '>') : ' ';
-    linebuf[n++] = ' ';
-    s = l->item(idx, l->ctx);
-    while (*s && n < l->width) {
-      linebuf[n++] = *s++;
-    }
+    s = l->item(idx, l->ctx);             /* may be linebuf itself: move it right before writing the mark */
+    len = (uint8_t) strlen(s);
+    if (len > l->width - 2)
+      len = l->width - 2;
+    memmove(linebuf + 2, s, len);
+    linebuf[0] = (idx == l->sel) ? (l->inactive ? '-' : '>') : ' ';
+    linebuf[1] = ' ';
+    n = len + 2;
   }
   while (n < l->width)
     linebuf[n++] = ' ';
@@ -48,8 +53,9 @@ void list_draw(const list_t *l)
 
 int list_key(list_t *l, int key)
 {
-  uint16_t page = l->height - 1;
+  static uint16_t page;
 
+  page = l->height - 1;
   if (key == KEY_UP) {
     if (l->sel == 0)
       return LIST_EDGE_UP;
@@ -73,14 +79,12 @@ int list_key(list_t *l, int key)
   return LIST_MOVED;
 }
 
-/* Largest field is a URI (CONFIG_NIO_URI_MAX = 127); every caller's `max` is at most that. */
-static char undo[128];
-
 static void field_draw(const char *buf, uint8_t len, uint8_t row, uint8_t col, uint8_t width)
 {
-  uint8_t start = (len > width - 1) ? len - (width - 1) : 0;
-  uint8_t n = len - start;
+  static uint8_t start, n;
 
+  start = (len > width - 1) ? len - (width - 1) : 0;
+  n = len - start;
   con_fill(row, col, width, ' ');
   memcpy(linebuf, buf + start, n);
   linebuf[n] = '_';
@@ -90,11 +94,9 @@ static void field_draw(const char *buf, uint8_t len, uint8_t row, uint8_t col, u
 
 int field_edit(char *buf, uint8_t max, uint8_t row, uint8_t col, uint8_t width)
 {
-  uint8_t len;
-  int key;
+  static uint8_t len;
+  static int key;
 
-  strncpy(undo, buf, sizeof(undo) - 1);
-  undo[sizeof(undo) - 1] = 0;
   len = (uint8_t) strlen(buf);
   for (;;) {
     field_draw(buf, len, row, col, width);
@@ -102,10 +104,8 @@ int field_edit(char *buf, uint8_t max, uint8_t row, uint8_t col, uint8_t width)
     key = con_getkey();
     if (key == KEY_ENTER)
       return 1;
-    if (key == KEY_BREAK || key < 0) {
-      strcpy(buf, undo);
+    if (key == KEY_BREAK || key < 0)
       return 0;
-    }
     if (key == KEY_BKSP) {
       if (len)
         buf[--len] = 0;
@@ -123,9 +123,12 @@ int field_edit(char *buf, uint8_t max, uint8_t row, uint8_t col, uint8_t width)
  * so the tab opens into the body below it. */
 void tabs_draw(uint8_t row, const char *const *names, uint8_t n, uint8_t active)
 {
-  uint8_t i, p = 1, gap = 0, gap_end = 0;
-  const char *s;
+  static uint8_t i, p, gap, gap_end;
+  static const char *s;
 
+  p = 1;
+  gap = 0;
+  gap_end = 0;
   linebuf[0] = ' ';
   for (i = 0; i < n && p < CON_COLS - 16; i++) {
     linebuf[p++] = (i == active) ? GFX_TAB_LEFT : ' ';
@@ -156,9 +159,12 @@ void msg_draw(uint8_t row, const char *text)
 
 int list_key_draw(list_t *l, int key)
 {
-  uint16_t old_sel = l->sel, old_top = l->top;
-  int r = list_key(l, key);
+  static uint16_t old_sel, old_top;
+  static int r;
 
+  old_sel = l->sel;
+  old_top = l->top;
+  r = list_key(l, key);
   if (r != LIST_MOVED)
     return r;
   if (l->top != old_top) {

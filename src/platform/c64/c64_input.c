@@ -121,6 +121,14 @@ void input_settle(void)
   held = 0;
 }
 
+uint8_t input_cancelled(void)
+{
+  uint8_t k;
+
+  k = cbm_k_getin();
+  return (uint8_t) (k == PET_STOP || k == PET_ARROW_LEFT);
+}
+
 uint8_t input_key(void)
 {
   uint8_t k;

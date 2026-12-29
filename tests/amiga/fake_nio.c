@@ -37,6 +37,12 @@ typedef struct {
 static fake_key_t keys[FAKE_KEYS];
 static fake_slot_t slots[256];
 static fake_dir_t dirs[FAKE_DIRS];
+/* Folders a copy has written to get their own, growable entry list. */
+#define FAKE_DIR_GROW 8
+static fake_dir_entry_t grown[FAKE_DIRS][FAKE_DIR_GROW];
+static uint8_t copy_unsupported;
+static uint32_t copy_fail_at;
+static unsigned copy_aborts;
 static unsigned slot_get_calls;
 static unsigned slot_range_calls;
 static uint8_t range_buf[1024];
@@ -63,6 +69,9 @@ void fake_nio_reset(void)
   fake_dir_pages_unsupported(0);
   pages_fail_at = 0xFFFFFFFFUL;
   pages_total = 0;
+  copy_unsupported = 0;
+  copy_fail_at = 0xFFFFFFFFUL;
+  copy_aborts = 0;
   fake_wifi_reset();
 }
 
@@ -360,6 +369,96 @@ int fnsvc_list_pages(const char *uri, uint32_t first_entry, uint8_t refresh,
   }
   last_error = FNSVC_ERR_NONE;
   last_status = 0;
+  return 1;
+}
+
+void fake_copy_unsupported(void) { copy_unsupported = 1; }
+void fake_copy_fail_at(uint32_t offset) { copy_fail_at = offset; }
+unsigned fake_copy_aborts(void) { return copy_aborts; }
+
+static const fake_dir_entry_t *find_entry(const fake_dir_t *d,
+                                          const char *name)
+{
+  uint8_t e;
+
+  for (e = 0; d && e < d->count; e++) {
+    if (!strcmp(d->entries[e].name, name))
+      return &d->entries[e];
+  }
+  return NULL;
+}
+
+long fake_dir_file_size(const char *uri, const char *name)
+{
+  const fake_dir_entry_t *e = find_entry(find_dir(uri, 0), name);
+
+  return e ? (long) e->size : -1;
+}
+
+static void put_file(fake_dir_t *d, const fake_dir_entry_t *file)
+{
+  fake_dir_entry_t *own = grown[d - dirs];
+  const fake_dir_entry_t *old;
+
+  if (d->entries != own) {
+    memcpy(own, d->entries, d->count * sizeof(*own));
+    d->entries = own;
+  }
+  old = find_entry(d, file->name);
+  if (old)
+    own[old - own] = *file;
+  else if (d->count < FAKE_DIR_GROW)
+    own[d->count++] = *file;
+}
+
+static int copy_error(uint8_t error, uint8_t status)
+{
+  last_error = error;
+  last_status = status;
+  return 0;
+}
+
+int fnsvc_copy_step(const char *src, const char *dest, uint32_t offset,
+                    uint8_t flags, fnsvc_copy_t *out)
+{
+  static char folder[FNSVC_MAX_URI + 1];
+  const char *name = strrchr(src, '/');
+  const fake_dir_entry_t *file;
+  fake_dir_t *to;
+  size_t len;
+
+  memset(out, 0, sizeof(*out));
+  if (copy_unsupported)
+    return copy_error(FNSVC_ERR_UNSUPPORTED, 8);
+  if (flags & FNSVC_COPY_ABORT) {
+    copy_aborts++;
+    return 1;
+  }
+  if (!name || offset == copy_fail_at)
+    return copy_error(FNSVC_ERR_STATUS, 5);
+  len = (size_t) (++name - src);
+  memcpy(folder, src, len);
+  folder[len] = 0;
+  file = find_entry(find_dir(folder, 0), name);
+  len = strlen(dest);
+  to = len && dest[len - 1] == '/' ? find_dir(dest, 0) : NULL;
+  if (!file || !to || to->fail)
+    return copy_error(FNSVC_ERR_STATUS, 5);
+  /* Copying a folder, or a file onto itself: InvalidRequest. */
+  if (file->is_dir || !strcmp(folder, dest))
+    return copy_error(FNSVC_ERR_STATUS, 2);
+  out->total = file->size;
+  if (find_entry(to, name) && !(flags & FNSVC_COPY_OVERWRITE)) {
+    out->flags = FNSVC_COPY_EXISTS;
+    return 1;
+  }
+  if (offset + FAKE_COPY_STEP < file->size) {
+    out->next_offset = offset + FAKE_COPY_STEP;
+    return 1;
+  }
+  out->next_offset = file->size;
+  out->flags = FNSVC_COPY_DONE;
+  put_file(to, file);
   return 1;
 }
 

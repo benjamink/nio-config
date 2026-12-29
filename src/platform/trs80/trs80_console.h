@@ -19,5 +19,6 @@ int con_getkey(void);
 /* LS-DOS services beyond the screen (trs80_console.c; not part of the host-test fake). */
 uint8_t dos_drive_enabled(uint8_t unit);   /* 0 while the drive's DCT is still the disabled stub nioboot leaves */
 void dos_exec(const char *cmd);            /* leave CONFIG and run a CR-terminated LS-DOS command; does not return */
+int con_break(void);                       /* nonzero if BREAK was pressed; never waits, discards typed-ahead keys */
 
 #endif

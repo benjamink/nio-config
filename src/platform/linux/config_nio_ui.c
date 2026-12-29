@@ -31,10 +31,17 @@ void config_nio_ui_pause(void)
 int config_nio_ui_get_key(void)
 {
   int c;
+  int next;
 
   do {
     c = getchar();
   } while (c == '\n' || c == '\r');
+  /* Take the Enter that sent the key, or the next prompt reads it as an empty answer. */
+  if (c != EOF) {
+    next = getchar();
+    if (next != '\n' && next != EOF)
+      ungetc(next, stdin);
+  }
   return c;
 }
 

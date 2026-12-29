@@ -78,6 +78,11 @@ void input_settle(void)
   HELPFG = 0;
 }
 
+uint8_t input_cancelled(void)
+{
+  return (uint8_t) (kbhit() && cgetc() == K_ESC);
+}
+
 uint8_t input_key(void)
 {
   uint8_t k;

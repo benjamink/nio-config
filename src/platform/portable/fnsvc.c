@@ -20,7 +20,8 @@ enum {
 enum {
   NIO_FILE_VERSION = 1,
   NIO_FILE_LIST_DIRECTORY = 0x02,
-  NIO_FILE_LIST_PAGES = 0x07
+  NIO_FILE_LIST_PAGES = 0x07,
+  NIO_FILE_COPY = 0x08
 };
 
 #ifndef FNSVC_LIST_NAME_MAX
@@ -325,6 +326,62 @@ int fnsvc_list_pages(const char *uri, uint32_t first_entry, uint8_t refresh,
     pos = end;
   }
   *delivered = count;
+  return 1;
+}
+
+int fnsvc_copy_step(const char *src, const char *dest, uint32_t offset,
+                    uint8_t flags, fnsvc_copy_t *out)
+{
+  uint16_t src_len;
+  uint16_t dest_len;
+  uint16_t off;
+  uint16_t resp_len;
+  uint8_t status;
+
+  if (!src || !src[0] || !dest || !dest[0] || !out)
+    return fail(FNSVC_ERR_INVALID_ARG);
+  src_len = (uint16_t) strlen(src);
+  dest_len = (uint16_t) strlen(dest);
+  /* version, two lengths, offset, maxBytes, flags */
+  if (src_len > FNSVC_MAX_URI || dest_len > FNSVC_MAX_URI ||
+      (size_t) src_len + dest_len + 12 > FNSVC_IO_BUF_SIZE)
+    return fail(FNSVC_ERR_REQUEST_TOO_LARGE);
+
+  last_error = FNSVC_ERR_NONE;
+  last_status = 0;
+  last_raw_error = 0;
+  last_response_len = 0;
+
+  req_buf[0] = NIO_FILE_VERSION;
+  put_u16le(&req_buf[1], src_len);
+  memcpy(&req_buf[3], src, src_len);
+  off = (uint16_t) (3 + src_len);
+  put_u16le(&req_buf[off], dest_len);
+  off += 2;
+  memcpy(&req_buf[off], dest, dest_len);
+  off = (uint16_t) (off + dest_len);
+  put_u16le(&req_buf[off], (uint16_t) (offset & 0xFFFFUL));
+  put_u16le(&req_buf[off + 2], (uint16_t) (offset >> 16));
+  put_u16le(&req_buf[off + 4], 0);  /* as much as the device does in one step */
+  req_buf[off + 6] = flags;
+  off += 7;
+
+  if (!service_call(NIO_DEVICEID_FILE, NIO_FILE_COPY, req_buf, off,
+                    resp_buf, sizeof(resp_buf), &status, &resp_len))
+    return fail(FNSVC_ERR_TRANSPORT);
+  last_status = status;
+  last_response_len = resp_len;
+  if (status == FNSVC_STATUS_UNSUPPORTED)
+    return fail(FNSVC_ERR_UNSUPPORTED);
+  if (status != FNSVC_STATUS_OK)
+    return fail(FNSVC_ERR_STATUS);
+  if (resp_len < 12)
+    return fail(FNSVC_ERR_SHORT_RESPONSE);
+  if (resp_buf[0] != NIO_FILE_VERSION)
+    return fail(FNSVC_ERR_BAD_VERSION);
+  out->flags = resp_buf[1];
+  out->next_offset = get_u32le(&resp_buf[4]);
+  out->total = get_u32le(&resp_buf[8]);
   return 1;
 }
 

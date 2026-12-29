@@ -15,11 +15,13 @@
 
 /* The app's on-screen text that names this machine's keys. */
 #define UI_HINT_HOSTS  "RET Browse A Add E Edit D Del F1 Boot"
-#define UI_HINT_BROWSE "RET Open </> DEL Up F Filter H Help"
+#define UI_HINT_BROWSE "RET Open DEL Up F Filter C Copy H Help"
+#define UI_HINT_COPY   "P Paste STOP Drop:"  /* the file's name follows */
+#define UI_COPYING     "Copying      K of      K  STOP ends"
 #define UI_HINT_DRIVES "RET Pick X Eject R Read-only F1 Boot"
 #define UI_HINT_SETUP  "RET Join Wi-Fi R Refresh F1 Boot"
 #define UI_INFO_DRIVES "F1 boots with these drives mounted"
-#define UI_HELP_BROWSE "Browse|RET open; up/down move; </> page|SPACE/B page; DEL up; R reload|F filter (* ?; blank clears)"
+#define UI_HELP_BROWSE "Browse|RET open; up/down move; </> page|SPACE/B page; DEL up; R reload|F filter (* ?; blank clears)|C copy file; P paste; STOP forget"
 #define UI_HELP_GLOBAL "F3/HOME change tab|F1 boot|F5 run the FujiNet demo|Joystick moves; fire RET|H or F7 opens this"
 
 /* Colour schemes, one per screen row. */

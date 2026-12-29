@@ -1,0 +1,71 @@
+; One run per scenario; test_result is (first failed check, checks run).
+
+memory flush
+memory load atari "${BINARY_PATH}"
+symbols load "${SYMBOLS_PATH}"
+registers flush
+memory write $_test_case 0x(00)
+run $init_harness until (CP = $end_init_harness OR cycle_count > 2000000)
+assert CP = $end_init_harness $$marking: completed$$
+assert $_test_result = 0x00 $$marking: no failed check$$
+assert $_test_result + 1 = 0x08 $$marking: every check ran$$
+
+memory flush
+memory load atari "${BINARY_PATH}"
+symbols load "${SYMBOLS_PATH}"
+registers flush
+memory write $_test_case 0x(01)
+run $init_harness until (CP = $end_init_harness OR cycle_count > 2000000)
+assert CP = $end_init_harness $$copy: completed$$
+assert $_test_result = 0x00 $$copy: no failed check$$
+assert $_test_result + 1 = 0x08 $$copy: every check ran$$
+
+memory flush
+memory load atari "${BINARY_PATH}"
+symbols load "${SYMBOLS_PATH}"
+registers flush
+memory write $_test_case 0x(02)
+run $init_harness until (CP = $end_init_harness OR cycle_count > 2000000)
+assert CP = $end_init_harness $$replace: completed$$
+assert $_test_result = 0x00 $$replace: no failed check$$
+assert $_test_result + 1 = 0x06 $$replace: every check ran$$
+
+memory flush
+memory load atari "${BINARY_PATH}"
+symbols load "${SYMBOLS_PATH}"
+registers flush
+memory write $_test_case 0x(03)
+run $init_harness until (CP = $end_init_harness OR cycle_count > 2000000)
+assert CP = $end_init_harness $$cancel: completed$$
+assert $_test_result = 0x00 $$cancel: no failed check$$
+assert $_test_result + 1 = 0x06 $$cancel: every check ran$$
+
+memory flush
+memory load atari "${BINARY_PATH}"
+symbols load "${SYMBOLS_PATH}"
+registers flush
+memory write $_test_case 0x(04)
+run $init_harness until (CP = $end_init_harness OR cycle_count > 2000000)
+assert CP = $end_init_harness $$late escape: completed$$
+assert $_test_result = 0x00 $$late escape: no failed check$$
+assert $_test_result + 1 = 0x02 $$late escape: every check ran$$
+
+memory flush
+memory load atari "${BINARY_PATH}"
+symbols load "${SYMBOLS_PATH}"
+registers flush
+memory write $_test_case 0x(05)
+run $init_harness until (CP = $end_init_harness OR cycle_count > 2000000)
+assert CP = $end_init_harness $$failures: completed$$
+assert $_test_result = 0x00 $$failures: no failed check$$
+assert $_test_result + 1 = 0x05 $$failures: every check ran$$
+
+memory flush
+memory load atari "${BINARY_PATH}"
+symbols load "${SYMBOLS_PATH}"
+registers flush
+memory write $_test_case 0x(06)
+run $init_harness until (CP = $end_init_harness OR cycle_count > 2000000)
+assert CP = $end_init_harness $$longest URIs: completed$$
+assert $_test_result = 0x00 $$longest URIs: no failed check$$
+assert $_test_result + 1 = 0x04 $$longest URIs: every check ran$$

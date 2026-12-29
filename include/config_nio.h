@@ -54,6 +54,21 @@ int config_nio_delete_slot(config_nio_state_t *state, uint8_t index);
 int config_nio_browse(config_nio_state_t *state, uint8_t host);
 int config_nio_compose_uri(const char *host, const char *path,
                            const char *leaf, char *out, uint16_t cap);
+/* Copy the file `src` to `dest` (a folder when it ends in '/') inside the
+ * FujiNet, calling `progress` after every step (about half a second apart).
+ * A nonzero return from `progress` cancels the copy, which removes the
+ * incomplete file. Without `overwrite` an existing dest gives
+ * CONFIG_NIO_COPY_EXISTS and is left alone: ask the user, then call again. */
+#define CONFIG_NIO_COPY_OK          0
+#define CONFIG_NIO_COPY_EXISTS      1
+#define CONFIG_NIO_COPY_CANCELLED   2
+#define CONFIG_NIO_COPY_FAILED      3  /* see fnsvc_last_error()/_status() */
+#define CONFIG_NIO_COPY_UNSUPPORTED 4  /* the firmware is too old */
+#define CONFIG_NIO_COPY_REFUSED     5  /* a folder, or copying a file onto itself */
+#define CONFIG_NIO_COPY_BUSY        6  /* dest is a mounted disk image */
+typedef int (*config_nio_copy_progress)(uint32_t copied, uint32_t total, void *ctx);
+uint8_t config_nio_copy_file(const char *src, const char *dest, uint8_t overwrite,
+                             config_nio_copy_progress progress, void *ctx);
 int config_nio_mount_mappings(config_nio_state_t *state);
 void config_nio_run(config_nio_state_t *state);
 void config_nio_fatal_message(const char *message);

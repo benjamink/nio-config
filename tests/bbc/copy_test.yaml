@@ -1,0 +1,12 @@
+name: BBC copy request building, state handling and response parsing
+configs:
+  - ../../../cc65-clib/tests/harness/harness.yaml
+src_files:
+  - copy_test.c
+  - copy_stubs.s
+  - ../../src/platform/bbc/ui/ui_copy.s
+  - ../../src/platform/bbc/ui/config_nio_screen.s
+ld_flags:
+  - -t
+  - none
+test_script: copy_test.txt

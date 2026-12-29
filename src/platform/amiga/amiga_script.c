@@ -301,6 +301,16 @@ int amiga_script_line(amiga_ctl_t *ctl, const char *line,
     return result(ctl, amiga_ctl_browse_activate(ctl), out, out_ctx);
   if (is(t[0], "parent") && n == 1)
     return result(ctl, amiga_ctl_browse_parent(ctl), out, out_ctx);
+  if (is(t[0], "copy") && n == 1)
+    return result(ctl, amiga_ctl_copy_mark(ctl), out, out_ctx);
+  if (is(t[0], "forget") && n == 1) {
+    amiga_ctl_copy_drop(ctl);
+    return result(ctl, 1, out, out_ctx);
+  }
+  if (is(t[0], "paste") && (n == 1 || (n == 2 && is(t[1], "replace"))))
+    return result(ctl, amiga_ctl_copy_paste(ctl, (uint8_t) (n == 2), NULL,
+                                            NULL) == CONFIG_NIO_COPY_OK,
+                  out, out_ctx);
   if (is(t[0], "assign") && n == 2 && parse_mode(t[1], &ro))
     return result(ctl, amiga_ctl_browse_add(ctl, ro), out, out_ctx);
   if (is(t[0], "assign") && n == 3 && parse_u8(t[1], &a) &&
@@ -344,7 +354,8 @@ int amiga_script_line(amiga_ctl_t *ctl, const char *line,
       is(t[0], "slot") || is(t[0], "page") || is(t[0], "wait") ||
       is(t[0], "quit") || is(t[0], "browse") || is(t[0], "select") ||
       is(t[0], "enter") || is(t[0], "parent") || is(t[0], "mount") ||
-      is(t[0], "wifi"))
+      is(t[0], "wifi") || is(t[0], "copy") || is(t[0], "paste") ||
+      is(t[0], "forget"))
     return fail(ctl, "Bad arguments", out, out_ctx);
   return fail(ctl, "Unknown command", out, out_ctx);
 }

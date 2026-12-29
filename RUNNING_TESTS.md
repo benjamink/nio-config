@@ -9,6 +9,7 @@ The repository currently has these practical test layers:
   assert on its screen memory (`tests/atari`);
 * Amiga host tests, which exercise the Amiga controller and helpers with gcc
   against an in-memory fake of the fujinet-nio calls;
+* a 6502 unit test of the BBC file-copy code (`tests/bbc`);
 * a C64 layout check on every link (`tests/c64`). Running the C64 program needs the
   `vice-fn` VICE build and the workspace's `integration-tests/c64-iec` acceptance test.
 
@@ -52,6 +53,12 @@ Build the BBC target (including the 8-bit memory/linker check):
 
 ```sh
 make TARGET=bbc FUJINET_NIO_LIB=../fujinet-nio-lib
+```
+
+The BBC file-copy code has a 6502 unit test (needs cc65 and `soft65c02_unit` on `PATH`):
+
+```sh
+python3 -m unittest discover -s tests/bbc -v
 ```
 
 Build the BBC Master target:
