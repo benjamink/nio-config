@@ -150,6 +150,9 @@ static void copy_here(config_nio_state_t *state, uint8_t host)
   case CONFIG_NIO_COPY_REFUSED:
     config_nio_set_status(state, "Cannot copy a file onto itself");
     break;
+  case CONFIG_NIO_COPY_BUSY:
+    config_nio_set_status(state, "File is mounted: unmount it first");
+    break;
   case CONFIG_NIO_COPY_UNSUPPORTED:
     config_nio_set_status(state, "Update the FujiNet firmware to copy");
     break;

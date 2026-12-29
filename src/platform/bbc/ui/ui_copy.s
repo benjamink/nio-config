@@ -50,6 +50,7 @@ COPY_ABORT              = $02
 COPY_DONE               = $01
 COPY_EXISTS             = $02
 FN_ERR_INVALID          = $02
+FN_ERR_BUSY             = $03
 FN_ERR_IO               = $05
 FN_ERR_UNSUPPORTED      = $08
 
@@ -94,6 +95,7 @@ msg_copied:     .byte "File copied", 0
 msg_cancelled:  .byte "Copy cancelled", 0
 msg_refused:    .byte "Copy refused: same file or folder", 0
 msg_firmware:   .byte "Update FujiNet firmware to copy", 0
+msg_busy:       .byte "File is mounted: unmount it first", 0
 msg_failed:     .byte "Copy failed", 0
 
 ; 1000000, 100000, 10000, 1000, 100, 10
@@ -229,6 +231,10 @@ _copy_paste:
         bne     @not_old
         set_message msg_firmware
 @not_old:
+        cmp     #FN_ERR_BUSY
+        bne     @not_busy
+        set_message msg_busy
+@not_busy:
         cmp     #FN_ERR_INVALID
         bne     @failed
         set_message msg_refused

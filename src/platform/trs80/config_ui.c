@@ -717,6 +717,8 @@ static void paste_copy(void)
     message("Copy cancelled");
   } else if (result == CONFIG_NIO_COPY_REFUSED) {
     message("Cannot copy a file onto itself");
+  } else if (result == CONFIG_NIO_COPY_BUSY) {
+    message("File is mounted: unmount it first");
   } else if (result == CONFIG_NIO_COPY_UNSUPPORTED) {
     message("Update FujiNet firmware to copy");
   } else {

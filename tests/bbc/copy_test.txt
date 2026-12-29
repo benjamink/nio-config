@@ -58,7 +58,7 @@ memory write $_test_case 0x(05)
 run $init_harness until (CP = $end_init_harness OR cycle_count > 2000000)
 assert CP = $end_init_harness $$failures: completed$$
 assert $_test_result = 0x00 $$failures: no failed check$$
-assert $_test_result + 1 = 0x04 $$failures: every check ran$$
+assert $_test_result + 1 = 0x05 $$failures: every check ran$$
 
 memory flush
 memory load atari "${BINARY_PATH}"

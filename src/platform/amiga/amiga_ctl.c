@@ -1073,6 +1073,9 @@ uint8_t amiga_ctl_copy_paste(amiga_ctl_t *ctl, uint8_t overwrite,
   case CONFIG_NIO_COPY_REFUSED:
     status(ctl, "Cannot copy a file onto itself");
     break;
+  case CONFIG_NIO_COPY_BUSY:
+    status(ctl, "File is mounted: unmount it first");
+    break;
   case CONFIG_NIO_COPY_UNSUPPORTED:
     status(ctl, "Update FujiNet firmware to copy");
     break;

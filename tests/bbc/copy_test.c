@@ -254,6 +254,7 @@ static void test_failures(void)
     mark();
     failed_with(8, 0, "Update FujiNet firmware to copy");
     failed_with(2, 0, "Copy refused: same file or folder");
+    failed_with(3, 0, "File is mounted: unmount it first");
     failed_with(5, 0, "Copy failed");
     failed_with(0, 11, "Copy failed");
 }

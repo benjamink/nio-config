@@ -65,6 +65,7 @@ int config_nio_compose_uri(const char *host, const char *path,
 #define CONFIG_NIO_COPY_FAILED      3  /* see fnsvc_last_error()/_status() */
 #define CONFIG_NIO_COPY_UNSUPPORTED 4  /* the firmware is too old */
 #define CONFIG_NIO_COPY_REFUSED     5  /* a folder, or copying a file onto itself */
+#define CONFIG_NIO_COPY_BUSY        6  /* dest is a mounted disk image */
 typedef int (*config_nio_copy_progress)(uint32_t copied, uint32_t total, void *ctx);
 uint8_t config_nio_copy_file(const char *src, const char *dest, uint8_t overwrite,
                              config_nio_copy_progress progress, void *ctx);

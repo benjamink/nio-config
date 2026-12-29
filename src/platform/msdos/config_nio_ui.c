@@ -1992,6 +1992,9 @@ static void dos_copy_paste(config_nio_state_t *state)
   case CONFIG_NIO_COPY_REFUSED:
     dos_browse_note = "Cannot copy a file onto itself";
     break;
+  case CONFIG_NIO_COPY_BUSY:
+    dos_browse_note = "File is mounted: unmount it first";
+    break;
   case CONFIG_NIO_COPY_UNSUPPORTED:
     dos_browse_note = "Update FujiNet firmware to copy";
     break;

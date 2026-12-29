@@ -1145,7 +1145,8 @@ static void copy_paste(void)
   }
   if (res != FN_OK) {
     say(res == FN_ERR_UNSUPPORTED ? "Update FujiNet firmware to copy" :
-        res == FN_ERR_INVALID ? "Cannot copy a file onto itself" : "Copy failed", 1);
+        res == FN_ERR_INVALID ? "Cannot copy a file onto itself" :
+        res == FN_ERR_BUSY ? "File is mounted: unmount it first" : "Copy failed", 1);
     return;
   }
   copy_src[0] = 0;

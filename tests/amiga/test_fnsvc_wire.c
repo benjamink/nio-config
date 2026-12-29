@@ -105,6 +105,7 @@ static void test_copy(void)
   static const copy_reply_t exists[] = { { 0, 2, 0, 0 } };
   static const copy_reply_t old[] = { { 8, 0, 0, 0 } };
   static const copy_reply_t refused[] = { { 2, 0, 0, 0 } };
+  static const copy_reply_t mounted[] = { { 3, 0, 0, 0 } };
   static const copy_reply_t broken[] = { { 0, 0, 500, 900 }, { 5, 0, 0, 0 } };
   static const copy_reply_t stalled[] = { { 0, 0, 500, 900 }, { 0, 0, 500, 900 }, { 0, 0, 0, 0 } };
   fnsvc_copy_t step;
@@ -122,6 +123,7 @@ static void test_copy(void)
   assert(run_copy(exists, 0) == CONFIG_NIO_COPY_EXISTS && copy_calls == 1);
   assert(run_copy(old, 0) == CONFIG_NIO_COPY_UNSUPPORTED);
   assert(run_copy(refused, 0) == CONFIG_NIO_COPY_REFUSED);
+  assert(run_copy(mounted, 0) == CONFIG_NIO_COPY_BUSY && copy_calls == 1);
   assert(run_copy(broken, 0) == CONFIG_NIO_COPY_FAILED && copy_calls == 2);
   /* No progress, or the user gives up: the partial file is taken away. */
   assert(run_copy(stalled, 0) == CONFIG_NIO_COPY_FAILED && copy_calls == 3);
